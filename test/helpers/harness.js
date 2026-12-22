@@ -1,0 +1,273 @@
+"use strict";
+
+/**
+ * Starts a simulated desk and a copy of webmixer for one test.
+ *
+ * Every instance gets free ports and its own temporary folder, so tests can run next
+ * to each other and never touch ./config or a webmixer that is already running.
+ * The desk address is always 127.0.0.1. Nothing is ever sent to a real desk.
+ */
+
+const { spawn } = require("node:child_process");
+const dgram = require("node:dgram");
+const fs = require("node:fs");
+const net = require("node:net");
+const os = require("node:os");
+const path = require("node:path");
+const osc = require("osc");
+const WebSocket = require("ws");
+
+const ROOT = path.join(__dirname, "..", "..");
+const LOCALHOST = "127.0.0.1";
+
+//external devices need an IP that differs from the desk's
+const EXTERNAL_IP = "127.0.0.2";
+
+/**
+ * Wait until check() returns something truthy and return that.
+ */
+async function waitFor(check, description, timeout = 8000)
+{
+	const end = Date.now() + timeout;
+	for(;;)
+	{
+		const result = check();
+		if(result)
+		{
+			return result;
+		}
+		if(Date.now() > end)
+		{
+			throw new Error(`Timed out waiting for ${description}`);
+		}
+		await new Promise((resolve) => setTimeout(resolve, 10));
+	}
+}
+
+function freeTcpPort()
+{
+	return new Promise((resolve, reject) =>
+	{
+		const server = net.createServer();
+		server.on("error", reject);
+		server.listen(0, () =>
+		{
+			const { port } = server.address();
+			server.close(() => resolve(port));
+		});
+	});
+}
+
+function freeUdpPort()
+{
+	return new Promise((resolve, reject) =>
+	{
+		const socket = dgram.createSocket("udp4");
+		socket.on("error", reject);
+		socket.bind(0, () =>
+		{
+			const { port } = socket.address();
+			socket.close(() => resolve(port));
+		});
+	});
+}
+
+/**
+ * Start a node process, collect its output and stop it when the test ends.
+ */
+function startProcess(t, args, options)
+{
+	const child = spawn(process.execPath, args, options);
+	const proc = { child, output: "" };
+	child.stdout.on("data", (data) => { proc.output += data; });
+	child.stderr.on("data", (data) => { proc.output += data; });
+	const exited = new Promise((resolve) => child.on("exit", resolve));
+	proc.stop = async () =>
+	{
+		child.kill();
+		await exited;
+	};
+	t.after(proc.stop);
+	return proc;
+}
+
+/**
+ * Start the simulated desk.
+ * @returns desk.received - every message that arrived, as {address, args}
+ */
+async function startDesk(t, { channels = 4, auxes = 3, stereo = "3" } = {})
+{
+	const port = await freeUdpPort();
+	const proc = startProcess(t, [
+		path.join(ROOT, "tools", "mock-desk.js"),
+		"--host", LOCALHOST, "--port", port, "--channels", channels, "--auxes", auxes, "--stereo", stereo
+	].map(String), { cwd: ROOT });
+	await waitFor(() => proc.output.includes("listening on"), "the simulated desk to start");
+
+	return {
+		port,
+		get output() { return proc.output; },
+		get received()
+		{
+			return proc.output.split(/\r?\n/).slice(0, -1)
+				.map((line) => line.match(/^<- (\S+)(?: (.*))?$/))
+				.filter(Boolean)
+				.map((match) => ({ address: match[1], args: match[2] ? JSON.parse(match[2]) : [] }));
+		},
+		/** messages that change something, i.e. everything except queries */
+		get changes() { return this.received.filter((msg) => !msg.address.endsWith("/?")); },
+		command(line) { proc.child.stdin.write(line + "\n"); }
+	};
+}
+
+/**
+ * Start a copy of webmixer in its own folder.
+ * @param {Object.<string, string>} options.plugins - file name => source
+ */
+async function startMixer(t, desk, { config = {}, state, presets, plugins = {}, env = {}, waitUntilReady = true } = {})
+{
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "webmixer-test-"));
+	//registered before the process starts. Hooks run in order, so stop() is awaited here too
+	let proc;
+	t.after(async () =>
+	{
+		await proc?.stop();
+		fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+	});
+
+	fs.copyFileSync(path.join(ROOT, "index.js"), path.join(dir, "index.js"));
+	fs.cpSync(path.join(ROOT, "lib"), path.join(dir, "lib"), { recursive: true });
+	fs.cpSync(path.join(ROOT, "web"), path.join(dir, "web"), { recursive: true });
+	fs.mkdirSync(path.join(dir, "plugins"));
+	fs.mkdirSync(path.join(dir, "config"));
+	for(const [file, source] of Object.entries(plugins))
+	{
+		fs.writeFileSync(path.join(dir, "plugins", file), source);
+	}
+
+	const httpPort = await freeTcpPort();
+	const oscPort = await freeUdpPort();
+	const writeConfig = (file, data) => fs.writeFileSync(path.join(dir, "config", file), JSON.stringify(data, null, 2));
+	writeConfig("global.json", {
+		debug: false,
+		server: { port: httpPort },
+		osc: { port: oscPort },
+		desk: { ip: LOCALHOST, port: desk.port },
+		externalDevices: [],
+		...config
+	});
+	if(state)
+	{
+		writeConfig("state.json", state);
+	}
+	if(presets)
+	{
+		writeConfig("presets.json", presets);
+	}
+
+	//an ADMIN_PASSWORD of the person running the tests must not leak into them
+	const { ADMIN_PASSWORD, ADMIN_USER, ...cleanEnv } = process.env;
+	proc = startProcess(t, ["index.js"], {
+		cwd: dir,
+		env: { ...cleanEnv, NODE_PATH: path.join(ROOT, "node_modules"), ...env }
+	});
+
+	const mixer = {
+		httpPort,
+		oscPort,
+		url: `http://${LOCALHOST}:${httpPort}`,
+		get output() { return proc.output; },
+		readConfig: (file) => JSON.parse(fs.readFileSync(path.join(dir, "config", file), "utf-8")),
+		ready: (count = 1) => waitFor(
+			() => proc.output.split("Webmixer ready to use.").length > count,
+			`webmixer to load ${count} time(s). Output:\n${proc.output}`
+		)
+	};
+	if(waitUntilReady)
+	{
+		await mixer.ready();
+	}
+	return mixer;
+}
+
+/**
+ * Connect like a browser does.
+ * @returns client.config is the first message, client.messages all later ones
+ */
+async function connect(t, mixer)
+{
+	const socket = new WebSocket(`ws://${LOCALHOST}:${mixer.httpPort}`);
+	const received = [];
+	const client = {
+		closed: false,
+		messages: received,
+		send: (address, args = []) => socket.send(JSON.stringify({ address, args })),
+		sendRaw: (text) => socket.send(text),
+		waitForMessage: (address, args) => waitFor(
+			() => received.find((msg) => msg.address === address &&
+				(args === undefined || JSON.stringify(msg.args) === JSON.stringify(args))),
+			`${address} ${args === undefined ? "" : JSON.stringify(args)} in the browser`
+		)
+	};
+	t.after(() => socket.terminate());
+	socket.on("message", (data) =>
+	{
+		const msg = JSON.parse(data);
+		if(msg.config)
+		{
+			client.config = msg.config;
+			return;
+		}
+		received.push(msg);
+	});
+	socket.on("close", () => { client.closed = true; });
+	socket.on("error", (err) => { client.error = err; });
+	await waitFor(() => client.config, "the initial configuration");
+	return client;
+}
+
+/**
+ * Start an external OSC device such as TouchOSC, on its own IP address.
+ * @returns null when this computer can't use a second loopback address (macOS)
+ */
+async function startExternalDevice(t)
+{
+	const port = await freeUdpPort();
+	const udp = new osc.UDPPort({ localAddress: EXTERNAL_IP, localPort: port });
+	const device = {
+		ip: EXTERNAL_IP,
+		port,
+		received: [],
+		send: (mixer, address, args = []) => udp.send({ address, args }, LOCALHOST, mixer.oscPort)
+	};
+	udp.on("message", (msg) => device.received.push(msg));
+	try
+	{
+		await new Promise((resolve, reject) =>
+		{
+			udp.on("ready", resolve);
+			udp.on("error", reject);
+			udp.open();
+		});
+	}
+	catch(err)
+	{
+		if(err.code === "EADDRNOTAVAIL")
+		{
+			return null;
+		}
+		throw err;
+	}
+	t.after(() => udp.close());
+	return device;
+}
+
+const levelAddress = (channel, aux) => `/Input_Channels/${channel}/Aux_Send/${aux}/send_level`;
+const panAddress = (channel, aux) => `/Input_Channels/${channel}/Aux_Send/${aux}/send_pan`;
+const channelNameAddress = (channel) => `/Input_Channels/${channel}/Channel_Input/name`;
+const auxNameAddress = (aux) => `/Aux_Outputs/${aux}/Buss_Trim/name`;
+
+module.exports = {
+	waitFor, startDesk, startMixer, connect, startExternalDevice,
+	levelAddress, panAddress, channelNameAddress, auxNameAddress
+};
