@@ -11,9 +11,8 @@ describe("connection to the desk", { concurrency: true }, () =>
 	{
 		const desk = await startDesk(t, { channels: 4, auxes: 3 });
 		const mixer = await startMixer(t, desk);
-		const before = await connect(t, mixer);
-		before.send(levelAddress(1, 1) + "/?");
-		await before.waitForMessage(levelAddress(1, 1));
+		const before = await connect(t, mixer, { mix: 1 });
+		await before.load(levelAddress(1, 1));
 
 		desk.command("session 6 2");
 		await waitFor(() => before.closed, "the old connection to close");
@@ -44,7 +43,8 @@ describe("connection to the desk", { concurrency: true }, () =>
 	{
 		const desk = await startDesk(t);
 		const mixer = await startMixer(t, desk);
-		const client = await connect(t, mixer);
+		const client = await connect(t, mixer, { mix: 1 });
+		await client.load(levelAddress(1, 1));
 
 		desk.command("offline 0.3");
 		await waitFor(() => desk.output.includes("[desk] online"), "the desk to come back");

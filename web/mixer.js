@@ -87,11 +87,33 @@ function sendOSC(address, args = [])
  */
 function requestValues()
 {
-	for(let i=1; i<=[...document.getElementsByClassName("volumeInput")].length; i++)
+	const aux = auxSelect.options[auxSelect.selectedIndex];
+	for(let input of channelInputs)
 	{
-		sendOSC("/Input_Channels/" + i + "/Aux_Send/" + auxSelect.options[auxSelect.selectedIndex].value + "/send_level/?");
-		sendOSC("/Input_Channels/" + i + "/Aux_Send/" + auxSelect.options[auxSelect.selectedIndex].value + "/send_pan/?");
+		sendOSC("/Input_Channels/" + input.dataset.channel + "/Aux_Send/" + aux.value + "/send_level/?");
+		if(aux.dataset.stereo == "true")
+		{
+			sendOSC("/Input_Channels/" + input.dataset.channel + "/Aux_Send/" + aux.value + "/send_pan/?");
+		}
 	}
+}
+
+/**
+ * Show a value from the desk and unlock its slider
+ * @param {Array<HTMLInputElement>} inputs - channelInputs or panInputs
+ * @param {string} channel
+ * @param {number} value - between 0 and 1
+ */
+function showValue(inputs, channel, value)
+{
+	let slider = inputs.find((input) => input.dataset.channel == channel);
+	if(!slider)
+	{
+		return;
+	}
+	slider.disabled = false;
+	slider.value = value;
+	slider.parentNode.style.setProperty('--value', (slider.value * 100) + "%");
 }
 
 /**
@@ -127,6 +149,12 @@ function onMessage(e)
 		snapshot.innerText = json.args[0];
 	}
 
+	//no mix is released
+	if(auxSelect.selectedIndex < 0)
+	{
+		return;
+	}
+
 	//update level
 	let sendLevel = json.address.match(/^\/Input_Channels\/([0-9]+)\/Aux_Send\/([0-9]+)\/send_level$/);
 	if(sendLevel !== null)
@@ -135,9 +163,7 @@ function onMessage(e)
 		if(sendLevel[2] == auxSelect.options[auxSelect.selectedIndex].dataset.channel)
 		{
 			//-90 to +10
-			let slider = channelInputs[sendLevel[1] - 1];
-			slider.value = dbToSlider(parseFloat(json.args[0]));
-			slider.parentNode.style.setProperty('--value', (slider.value * 100) + "%");
+			showValue(channelInputs, sendLevel[1], dbToSlider(parseFloat(json.args[0])));
 		}
 	}
 
@@ -148,9 +174,7 @@ function onMessage(e)
 		//0 to +1
 		if(sendPan[2] == auxSelect.options[auxSelect.selectedIndex].dataset.channel)
 		{
-			let slider = panInputs[sendPan[1] - 1];
-			slider.value = json.args[0];
-			slider.parentNode.style.setProperty('--value', (slider.value * 100) + "%");
+			showValue(panInputs, sendPan[1], json.args[0]);
 		}
 	}
 
@@ -220,15 +244,6 @@ function buildAux(options)
 
 	for(let option of options)
 	{
-		if(!option.enabled)
-		{
-			if(localStorage.getItem("aux") == option.channel)
-			{
-				localStorage.removeItem("aux");
-			}
-			continue;
-		}
-
 		let iconsrc = option.icon ? option.icon : "";
 
 		let colour = formatColour(option.colour);
@@ -258,6 +273,17 @@ function buildAux(options)
 
 
 		auxiliaries.appendChild(button);
+	}
+
+	//the server only sends released mixes
+	if(!options.some((option) => option.channel == localStorage.getItem("aux")))
+	{
+		localStorage.removeItem("aux");
+	}
+	if(options.length == 0)
+	{
+		auxiliaries.textContent = "No mixes have been released yet. Please ask your sound engineer.";
+		auxSelect.previousElementSibling.textContent = "";
 	}
 
 	if(localStorage.getItem("aux"))
@@ -467,6 +493,12 @@ document.addEventListener("DOMContentLoaded", function()
 	 */
 	auxSelect.addEventListener("change", function(e)
 	{
+		//no mix is released
+		if(this.selectedIndex < 0)
+		{
+			return;
+		}
+
 		//save aux value so it can be restored
 		localStorage.setItem("aux", this.value);
 
@@ -496,7 +528,11 @@ document.addEventListener("DOMContentLoaded", function()
 		panCheckbox.dispatchEvent(new Event("change"));
 
 
-		//clear all current values
+		//clear all current values and lock the sliders until the desk has told us the new ones
+		for(let channel of [...channelInputs, ...panInputs])
+		{
+			channel.disabled = true;
+		}
 		for(let channel of channelInputs)
 		{
 			channel.value = 0;
@@ -507,6 +543,9 @@ document.addEventListener("DOMContentLoaded", function()
 			channel.value = 0.5;
 			channel.parentNode.style.setProperty('--value', (channel.value * 100) + "%");
 		}
+
+		//open the mix. The server only accepts messages for this one
+		ws.send(JSON.stringify({ mix: parseInt(this.value, 10) }));
 
 		//request all the channel values for the selected aux
 		requestValues();

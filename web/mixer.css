@@ -575,3 +575,9 @@ label.pan
 	margin-bottom: auto;
 }
 
+
+/* the value on the desk isn't known yet */
+input:disabled
+{
+	opacity: .2;
+}

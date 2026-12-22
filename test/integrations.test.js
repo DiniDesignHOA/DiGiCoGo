@@ -19,16 +19,18 @@ test("an external device controls the desk and receives changes", async (t) =>
 	}
 	const desk = await startDesk(t);
 	const mixer = await startMixer(t, desk, { config: externalConfig(device) });
-	const client = await connect(t, mixer);
+	const client = await connect(t, mixer, { mix: 1 });
+	await client.load(levelAddress(1, 1));
+	await client.load(levelAddress(2, 1));
 
 	device.send(mixer, levelAddress(1, 1), [-5]);
 	await client.waitForMessage(levelAddress(1, 1), [-5]);
 	await waitFor(() => desk.changes.length, "the change at the desk");
 	assert.deepEqual(desk.changes, [{ address: levelAddress(1, 1), args: [-5] }]);
 
-	client.send(levelAddress(1, 2), [-7]);
-	await waitFor(() => device.received.some((msg) => msg.address === levelAddress(1, 2)), "the change at the device");
-	assert.ok(!device.received.some((msg) => msg.address === levelAddress(1, 1)), "its own message must not come back");
+	client.send(levelAddress(2, 1), [-7]);
+	await waitFor(() => device.received.some((msg) => msg.address === levelAddress(2, 1)), "the change at the device");
+	assert.ok(!device.received.some((msg) => msg.address === levelAddress(1, 1) && msg.args[0] === -5), "its own message must not come back");
 });
 
 test("an external device with loopback gets its own messages, one without broadcast gets none", async (t) =>
@@ -75,7 +77,8 @@ test("plugins can change, block and send messages", async (t) =>
 		config: externalConfig(device, { broadcast: false }),
 		plugins: { "test.js": plugin, "_disabled.js": "throw new Error('must not be loaded');" }
 	});
-	const client = await connect(t, mixer);
+	const client = await connect(t, mixer, { mix: 1 });
+	await client.load(levelAddress(1, 1));
 
 	client.send(levelAddress(1, 1), [-1]);
 	client.send(levelAddress(1, 1), [-3]);

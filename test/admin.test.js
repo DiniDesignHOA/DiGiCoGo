@@ -141,7 +141,7 @@ test("a missing password is reported to the admin page and in the log", async (t
 test("the selection saved in state.json is used", async (t) =>
 {
 	const mixer = await startMixer(t, await startDesk(t), { state: STATE });
-	const { config } = await connect(t, mixer);
+	const { config } = await connect(t, mixer, { admin: true });
 	assert.deepEqual(config.aux.map(({ enabled, colour, icon }) => ({ enabled, colour, icon })), STATE.auxes);
 	assert.deepEqual(
 		config.channels.slice(0, 2).map(({ enabled, order, title, icon }) => ({ enabled, displayOrder: order, title, icon })),
@@ -195,7 +195,7 @@ test("presets can be saved, listed, loaded, downloaded and deleted", async (t) =
 
 	assert.equal((await fetch(`${api}/${existing.uuid}/load`, { method: "POST" })).status, 200);
 	assert.deepEqual(mixer.readConfig("state.json").auxes, STATE.auxes);
-	assert.equal((await connect(t, mixer)).config.aux[1].enabled, false);
+	assert.deepEqual((await connect(t, mixer)).config.aux.map((aux) => aux.channel), [1, 3]);
 
 	assert.equal((await save("New show")).status, 201);
 	assert.equal((await save("New show")).status, 409);

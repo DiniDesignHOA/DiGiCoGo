@@ -20,6 +20,16 @@ const { parseSend, isValidSendValue } = require('./lib/oscRules.js');
 configManager.ensureConfigDirectoryExists();
 let config = configManager.getGlobalConfigOrDefault();
 let currentState = configManager.getCurrentStateOrDefault();
+let mixSettings;
+try
+{
+	mixSettings = configManager.getMixSettings();
+}
+catch(err)
+{
+	logger.error(err.message);
+	process.exit(1);
+}
 
 // Configure logger to use settings from global config
 logger.configure(config.debug, false);
@@ -132,10 +142,83 @@ function loadPlugins() {
 const plugins = loadPlugins();
 
 /**
+ * Whether musicians may use a mix. It has to be enabled in the admin area.
+ * @param {number} aux
+ */
+function isReleased(aux)
+{
+	return currentState.auxes?.[aux - 1]?.enabled === true;
+}
+
+/**
+ * Whether musicians may see and change a channel in their mix.
+ * Channels are visible unless they are disabled in the admin area.
+ * @param {number} channel
+ */
+function isChannelVisible(channel)
+{
+	return channel <= cache.get("/Console/Input_Channels")?.args[0] &&
+		(currentState.channels?.[channel - 1]?.enabled ?? true) === true;
+}
+
+/**
+ * Whether the desk has set up an aux as stereo
+ * @param {number} aux
+ */
+function isStereo(aux)
+{
+	return cache.get("/Console/Aux_Outputs/modes")?.args[aux - 1] == 2;
+}
+
+/**
+ * Whether a browser may read and change a send. Everything that isn't allowed here is forbidden.
+ * @param {WebSocket} socket
+ * @param {{channel: number, aux: number, parameter: string}} send
+ */
+function mayUseSend(socket, send)
+{
+	if(socket.isAdmin)
+	{
+		return true;
+	}
+	return socket.mix === send.aux && isReleased(send.aux) && isChannelVisible(send.channel) &&
+		(send.parameter == "level" || isStereo(send.aux));
+}
+
+/**
+ * Whether a browser may receive a message
+ * @param {WebSocket} socket
+ * @param {string} address
+ */
+function mayReceive(socket, address)
+{
+	if(socket.isAdmin || address == "/SnapshotName")
+	{
+		return true;
+	}
+
+	const send = parseSend(address);
+	if(send)
+	{
+		return !send.isQuery && mayUseSend(socket, send);
+	}
+
+	const channelName = /^\/Input_Channels\/(\d+)\/Channel_Input\/name$/.exec(address);
+	if(channelName)
+	{
+		return isChannelVisible(parseInt(channelName[1], 10));
+	}
+
+	const auxName = /^\/Aux_Outputs\/(\d+)\/Buss_Trim\/name$/.exec(address);
+	return auxName !== null && isReleased(parseInt(auxName[1], 10));
+}
+
+/**
  * Build initial configuration for new connections
+ * @param {boolean} isAdmin - musicians only get released mixes and visible channels
  * @returns - the initial configuration
  */
-function buildConfig()
+function buildConfig(isAdmin)
 {
 	let auxilaries = [];
 	if(cache.has("/Console/Aux_Outputs/modes") && currentState.auxes != undefined)
@@ -150,7 +233,7 @@ function buildConfig()
 			}
 
 			auxilaries.push({
-				enabled: currentState.auxes[index] ? currentState.auxes[index].enabled : true,
+				enabled: isReleased(index + 1),
 				label: cache.get(`/Aux_Outputs/${index+1}/Buss_Trim/name`).args[0],
 				channel: index + 1,
 				stereo: mode == 2,
@@ -168,7 +251,7 @@ function buildConfig()
 			if(cache.has(`/Input_Channels/${i+1}/Channel_Input/name`))
 			{
 				channels.push({
-					enabled: currentState.channels[i] ? currentState.channels[i].enabled : true,
+					enabled: isChannelVisible(i + 1),
 					label: cache.get(`/Input_Channels/${i+1}/Channel_Input/name`).args[0],
 					channel: i + 1,
 					order: currentState.channels[i]?.displayOrder ?? i,
@@ -181,8 +264,8 @@ function buildConfig()
 
 	return JSON.stringify({
 		"config": {
-			channels: channels,
-			aux: auxilaries,
+			channels: channels.filter((channel) => isAdmin || channel.enabled),
+			aux: auxilaries.filter((aux) => isAdmin || aux.enabled),
 			snapshot: currentSnapshotName
 		}
 	});
@@ -359,6 +442,10 @@ function startServer()
 		{
 			reloadFromDesk();
 		}
+		else if(loaded)
+		{
+			startPriming(); //for mixes and channels that have just been released
+		}
 
 		if(oscPortChanged)
 		{
@@ -450,6 +537,10 @@ function startServer()
 			currentState = structuredClone(preset)
 			configManager.saveCurrentState(currentState);
 			closeAllWebsocketConnections();
+			if(loaded)
+			{
+				startPriming();
+			}
 
 			res.json({
 				success: true,
@@ -555,15 +646,10 @@ function startServer()
 					continue;
 				}
 
-				let enabled = true;
 				let colour = generateColour(auxModes.length, i);
 				let icon = "";
 				if(currentState.auxes && currentState.auxes[i])
 				{
-					if(currentState.auxes[i].enabled != undefined)
-					{
-						enabled = currentState.auxes[i].enabled;
-					}
 					if(currentState.auxes[i].colour != undefined)
 					{
 						colour = currentState.auxes[i].colour;
@@ -574,7 +660,7 @@ function startServer()
 					}
 				}
 				auxDetails.push({
-					"enabled": enabled,
+					"enabled": isReleased(i + 1),
 					"name": cache.get(`/Aux_Outputs/${i+1}/Buss_Trim/name`).args[0],
 					"colour": colour,
 					"icon": icon
@@ -597,16 +683,11 @@ function startServer()
 					continue;
 				}
 
-				let enabled = true;
 				let order = i + 1;
 				let title = "";
 				let icon = "";
 				if(currentState.channels && currentState.channels[i])
 				{
-					if(currentState.channels[i].enabled != undefined)
-					{
-						enabled = currentState.channels[i].enabled;
-					}
 					if(currentState.channels[i].displayOrder != undefined)
 					{
 						order = currentState.channels[i].displayOrder;
@@ -621,7 +702,7 @@ function startServer()
 					}
 				}
 				channelDetails.push({
-					"enabled": enabled,
+					"enabled": isChannelVisible(i + 1),
 					"name": cache.get(`/Input_Channels/${i+1}/Channel_Input/name`).args[0],
 					"order": order,
 					"title": title,
@@ -677,8 +758,13 @@ function startWebSocketServer() {
 	});
 
 	//when a webmixer user has connected
-	wss.on("connection", function(socket)
+	wss.on("connection", function(socket, req)
 	{
+		socket.isAdmin = isAdminSocket(req);
+
+		//the mix a musician has opened
+		socket.mix = null;
+
 		//only allow connections once everything has loaded
 		if(!loaded)
 		{
@@ -712,48 +798,18 @@ function startWebSocketServer() {
 		logger.debug(`New WebSocket client connected. (Total: ${connections.length})`);
 
 		//send config for new connections
-		socket.send(buildConfig());
+		socket.send(buildConfig(socket.isAdmin));
 
 		//when a message has been sent from a webmixer user
 		socket.on('message', function message(data)
 		{
-			let oscMsg;
-			try
-			{
-				oscMsg = JSON.parse(data);
-			}
-			catch(e)
-			{
-				logger.warn("Ignoring malformed message from socket client: " + data);
-				return;
-			}
-			logger.debug("Message recieved from websocket client: " + JSON.stringify(oscMsg));
-
-			//ignore messages that are already cached
-			if(cache.has(oscMsg.address) && JSON.stringify(cache.get(oscMsg.address)) == JSON.stringify(oscMsg))
-			{
-				logger.debug("Message already in cache " + JSON.stringify(oscMsg));
-				return;
-			}
-
-
-			oscMsg = processPlugins(oscMsg);
-			if(oscMsg === false)
+			//messages may still arrive while a connection is being closed, for example
+			//after a session change. They belong to the old session or to old rights
+			if(socket.readyState !== webSocket.OPEN)
 			{
 				return;
 			}
-
-			//respond from cache if a value exists
-			const key = oscMsg.address.slice(0,-2);
-			if(oscMsg.address.substr(-2) == "/?" && cache.has(key))
-			{
-				this.send(JSON.stringify(cache.get(key)));
-				return;
-			}
-
-			maybeCacheResponse(oscMsg);
-
-			broadcast(oscMsg, this);
+			handleBrowserMessage(socket, data);
 		});
 
 		socket.on("close", function(code, reason) {
@@ -767,6 +823,120 @@ function startWebSocketServer() {
 	{
 		logger.error("wss error: " + (err && err.stack ? err.stack : err));
 	});
+}
+
+/**
+ * Log that a message from a browser was refused, only once per connection
+ */
+function refuse(socket, reason, data)
+{
+	const text = `Refused message from browser (${reason}): ${data}`;
+	if(socket.hasRefusal)
+	{
+		logger.debug(text);
+		return;
+	}
+	socket.hasRefusal = true;
+	logger.warn(text);
+}
+
+/**
+ * Handle a message from a browser. A browser can
+ * - open a mix: {"mix": 3}
+ * - ask for a level or pan: {"address": "/Input_Channels/1/Aux_Send/3/send_level/?"}
+ * - change a level or pan: {"address": "/Input_Channels/1/Aux_Send/3/send_level", "args": [-6]}
+ * Anything else is refused, see mayUseSend().
+ * @param {WebSocket} socket
+ * @param {Buffer} data
+ */
+function handleBrowserMessage(socket, data)
+{
+	let msg;
+	try
+	{
+		msg = JSON.parse(data);
+	}
+	catch(e)
+	{
+		logger.warn("Ignoring malformed message from socket client: " + data);
+		return;
+	}
+	logger.debug("Message recieved from websocket client: " + data);
+
+	if(msg?.mix !== undefined)
+	{
+		const released = Number.isInteger(msg.mix) && isReleased(msg.mix);
+		socket.mix = released ? msg.mix : null;
+		if(!released)
+		{
+			refuse(socket, "mix is not released", data);
+		}
+		return;
+	}
+
+	const send = parseSend(msg?.address);
+	if(!send || !mayUseSend(socket, send))
+	{
+		refuse(socket, "not allowed", data);
+		return;
+	}
+
+	let oscMsg;
+	if(send.isQuery)
+	{
+		oscMsg = { address: msg.address, args: [] };
+	}
+	else
+	{
+		//a value the desk hasn't told us yet is unknown, so nobody can change it
+		const current = cache.get(msg.address);
+		const isValid = Array.isArray(msg.args) && msg.args.length == 1 && isValidSendValue(send.parameter, msg.args[0]);
+		if(!current || !isValid)
+		{
+			refuse(socket, current ? "invalid value" : "value is unknown", data);
+			if(current)
+			{
+				socket.send(JSON.stringify(current));
+			}
+			return;
+		}
+
+		let value = msg.args[0];
+		if(send.parameter == "level" && !socket.isAdmin)
+		{
+			//a level that is already above the limit isn't pulled down, it just can't go up
+			const limit = Math.max(mixSettings[send.aux]?.maxLevel ?? 10, current.args[0]);
+			if(value > limit)
+			{
+				value = limit;
+				socket.send(JSON.stringify({ address: msg.address, args: [value] }));
+			}
+		}
+
+		if(value === current.args[0])
+		{
+			return;
+		}
+		oscMsg = { address: msg.address, args: [value] };
+	}
+
+	oscMsg = processPlugins(oscMsg);
+	if(oscMsg === false)
+	{
+		return;
+	}
+
+	//respond from cache if a value exists
+	const key = oscMsg.address.slice(0,-2);
+	if(oscMsg.address.endsWith("/?") && cache.has(key))
+	{
+		socket.send(JSON.stringify(cache.get(key)));
+		return;
+	}
+
+	maybeCacheResponse(oscMsg);
+
+	broadcast(oscMsg, socket);
 }
 
 /**
@@ -841,7 +1011,7 @@ function reloadFromDesk()
 {
 	loaded = false;
 	cache.clear();
-	clearInterval(cachePrimeInterval);
+	stopPriming();
 	currentSnapshot = -1;
 	currentSnapshotName = "";
 	closeAllWebsocketConnections();
@@ -1166,7 +1336,7 @@ function broadcast(oscMsg, source)
 		if(connection.readyState <= 1)
 		{
 			validConnections.push(connection);
-			if(connection != source)
+			if(connection != source && mayReceive(connection, oscMsg.address))
 			{
 				connection.send(JSON.stringify(oscMsg));
 				logger.debug(`Sent ${JSON.stringify(oscMsg)} to socket ${validConnections.length}`);
@@ -1254,9 +1424,8 @@ function loadNextRequiredParameter()
 	//We can then request the name of that snapshot
 	udpPort.send({address: "/Snapshots/Current_Snapshot/?", args: []}, config.desk.ip, config.desk.port);
 
-	cachePrimeInterval = setInterval(primeCache, 100);
-
 	loaded = true;
+	startPriming();
 	logger.info("Loaded values from mixing desk.");
 	logger.info("Webmixer ready to use.");
 }
@@ -1264,50 +1433,50 @@ function loadNextRequiredParameter()
 let cachePrimeInterval = null;
 
 /**
- * Load AUX levels and panning values into the cache.
+ * Load the levels and pans of all released mixes into the cache.
  * These aren't essential to using webmixer so they can load in the background.
- * @returns
  */
-function primeCache()
+function startPriming()
 {
-	logger.debug("Priming Cache");
+	stopPriming();
 
-	//request all aux level and pan values if they have been saved in config
-	if(currentState.channels && currentState.auxes)
+	let missing = [];
+	for(let aux=1; aux<=cache.get("/Console/Aux_Outputs/modes").args.length; aux++)
 	{
-		for(let aux=0; aux<currentState.auxes.length; aux++)
+		for(let channel=1; isReleased(aux) && channel<=cache.get("/Console/Input_Channels").args[0]; channel++)
 		{
-			if(!currentState.auxes[aux].enabled)
+			if(!isChannelVisible(channel))
 			{
 				continue;
 			}
-
-			for(let channel=0; channel<currentState.channels.length; channel++)
+			missing.push(`/Input_Channels/${channel}/Aux_Send/${aux}/send_level`);
+			if(isStereo(aux))
 			{
-				if(!currentState.channels[channel].enabled)
-				{
-					continue;
-				}
-
-				//request level
-				if(!cache.has(`/Input_Channels/${channel+1}/Aux_Send/${aux+1}/send_level`))
-				{
-					udpPort.send({address: `/Input_Channels/${channel+1}/Aux_Send/${aux+1}/send_level/?`, args: []}, config.desk.ip, config.desk.port);
-					return;
-				}
-				//request pan
-				if(!cache.has(`/Input_Channels/${channel+1}/Aux_Send/${aux+1}/send_pan`))
-				{
-					udpPort.send({address: `/Input_Channels/${channel+1}/Aux_Send/${aux+1}/send_pan/?`, args: []}, config.desk.ip, config.desk.port);
-					return;
-				}
+				missing.push(`/Input_Channels/${channel}/Aux_Send/${aux}/send_pan`);
 			}
 		}
 	}
 
-	clearInterval(cachePrimeInterval);
+	cachePrimeInterval = setInterval(function()
+	{
+		missing = missing.filter((address) => !cache.has(address));
+		if(missing.length == 0)
+		{
+			stopPriming();
+			logger.debug("Cache Primed");
+			return;
+		}
 
-	logger.debug("Cache Primed");
+		//ask for one value at a time and put it at the end, in case the answer gets lost
+		const address = missing.shift();
+		missing.push(address);
+		udpPort.send({address: address + "/?", args: []}, config.desk.ip, config.desk.port);
+	}, 100);
+}
+
+function stopPriming()
+{
+	clearInterval(cachePrimeInterval);
 }
 
 /**

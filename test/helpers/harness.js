@@ -120,11 +120,19 @@ async function startDesk(t, { channels = 4, auxes = 3, stereo = "3" } = {})
 	};
 }
 
+/** every mix is released and every channel is visible */
+const ALL_RELEASED = {
+	uuid: "", name: "Default", sessionName: "",
+	auxes: Array.from({ length: 12 }, () => ({ enabled: true, colour: "#993333", icon: "" })),
+	channels: []
+};
+
 /**
  * Start a copy of webmixer in its own folder.
+ * @param {object|null} options.state - content of state.json, null for a new installation
  * @param {Object.<string, string>} options.plugins - file name => source
  */
-async function startMixer(t, desk, { config = {}, state, presets, plugins = {}, env = {}, waitUntilReady = true } = {})
+async function startMixer(t, desk, { config = {}, state = ALL_RELEASED, mixes, presets, plugins = {}, env = {}, waitUntilReady = true } = {})
 {
 	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "webmixer-test-"));
 	//registered before the process starts. Hooks run in order, so stop() is awaited here too
@@ -160,6 +168,10 @@ async function startMixer(t, desk, { config = {}, state, presets, plugins = {}, 
 	if(state)
 	{
 		writeConfig("state.json", state);
+	}
+	if(mixes)
+	{
+		writeConfig("mixes.json", mixes);
 	}
 	if(presets)
 	{
@@ -210,9 +222,10 @@ function upgradeStatus(t, mixer, { path = "/", protocols = [], headers = {} } = 
 /**
  * Connect like a browser does.
  * @param {boolean} options.admin - connect like the admin page
+ * @param {number} options.mix - open this mix
  * @returns client.config is the first message, client.messages all later ones
  */
-async function connect(t, mixer, { admin = false } = {})
+async function connect(t, mixer, { admin = false, mix } = {})
 {
 	const url = `ws://${LOCALHOST}:${mixer.httpPort}`;
 	const socket = admin ?
@@ -224,6 +237,13 @@ async function connect(t, mixer, { admin = false } = {})
 		messages: received,
 		send: (address, args = []) => socket.send(JSON.stringify({ address, args })),
 		sendRaw: (text) => socket.send(text),
+		openMix: (aux) => socket.send(JSON.stringify({ mix: aux })),
+		/** ask for a value and wait for it. Unknown values can't be changed */
+		load: async (address) =>
+		{
+			client.send(address + "/?");
+			return (await client.waitForMessage(address)).args[0];
+		},
 		waitForMessage: (address, args) => waitFor(
 			() => received.find((msg) => msg.address === address &&
 				(args === undefined || JSON.stringify(msg.args) === JSON.stringify(args))),
@@ -244,6 +264,10 @@ async function connect(t, mixer, { admin = false } = {})
 	socket.on("close", () => { client.closed = true; });
 	socket.on("error", (err) => { client.error = err; });
 	await waitFor(() => client.config, "the initial configuration");
+	if(mix !== undefined)
+	{
+		client.openMix(mix);
+	}
 	return client;
 }
 
