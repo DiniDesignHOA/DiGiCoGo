@@ -2,6 +2,8 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
 const { waitFor, startDesk, startMixer, connect, startExternalDevice, levelAddress, panAddress, channelNameAddress } = require("./helpers/harness.js");
 
 const NO_SECOND_ADDRESS = "this computer has no second loopback address";
@@ -162,4 +164,35 @@ test("a question from an external device writes nothing to the desk", async (t) 
 	device.send(mixer, "/last", [1]);
 	await waitFor(() => desk.changes.length, "the last message at the desk");
 	assert.deepEqual(desk.changes, [{ address: "/last", args: [1] }]);
+});
+
+test("the example plugins that come with webmixer still work", async (t) =>
+{
+	const device = await startExternalDevice(t);
+	if(!device)
+	{
+		return t.skip(NO_SECOND_ADDRESS);
+	}
+	const folder = path.join(__dirname, "..", "plugins");
+	const plugins = Object.fromEntries(fs.readdirSync(folder).map((file) => [file.replace(/^_/, ""), fs.readFileSync(path.join(folder, file), "utf-8")]));
+	assert.equal(Object.keys(plugins).length, 4);
+
+	const desk = await startDesk(t, { channels: 48, auxes: 5, stereo: "4" });
+	const config = externalConfig(device);
+	config.externalDevices[0].name = "StreamDeck";
+	const mixer = await startMixer(t, desk, { config, plugins });
+	const client = await connect(t, mixer, { mix: 4 });
+	await client.load(levelAddress(41, 4));
+	await client.load(panAddress(41, 4));
+
+	//_aux-lead-volume.js: a vocal joins the lead group and gets louder in the mix of a musician
+	device.send(mixer, "/Input_Channels/26/Group_Send/4/group", [1]);
+	await client.waitForMessage(levelAddress(41, 4), [-7]);
+	await waitFor(() => desk.changes.some((msg) => msg.address === levelAddress(41, 4) && msg.args[0] === -7), "the louder vocal at the desk");
+
+	//_ableton-to-streamdeck.js: a key change presses a button and is not passed on
+	device.send(mixer, "/Note1", [0]);
+	await waitFor(() => device.received.some((msg) => msg.address === "/location/2/0/0/press"), "the button press");
+	assert.ok(!desk.changes.some((msg) => msg.address === "/Note1"));
+	assert.doesNotMatch(mixer.output, /Uncaught/);
 });

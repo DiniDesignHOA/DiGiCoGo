@@ -3,7 +3,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const http = require("node:http");
-const { waitFor, startDesk, startMixer, connect, upgradeStatus, auxNameAddress } = require("./helpers/harness.js");
+const { waitFor, startDesk, startMixer, connect, upgradeStatus, freeTcpPort, freeUdpPort, levelAddress, auxNameAddress } = require("./helpers/harness.js");
 
 const STATE = {
 	uuid: "", name: "Default", sessionName: "",
@@ -208,4 +208,33 @@ test("presets can be saved, listed, loaded, downloaded and deleted", async (t) =
 	assert.equal((await fetch(`${api}/${existing.uuid}`, { method: "DELETE" })).status, 200);
 	assert.equal((await fetch(`${api}/${existing.uuid}`, { method: "DELETE" })).status, 404);
 	assert.deepEqual(mixer.readConfig("presets.json").map((preset) => preset.name), ["New show"]);
+});
+
+test("changing both ports in the admin area keeps everything working", async (t) =>
+{
+	const desk = await startDesk(t);
+	const mixer = await startMixer(t, desk, { env: { ADMIN_PASSWORD: "test-only" } });
+	const old = await connect(t, mixer);
+	const [httpPort, oscPort] = [await freeTcpPort(), await freeUdpPort()];
+	const response = await fetch(mixer.url + "/admin", { method: "POST", headers: { authorization: AUTHORIZATION }, body: new URLSearchParams({
+		server_port: httpPort, osc_port: oscPort, desk_ip: "127.0.0.1", desk_port: desk.port
+	}) });
+	assert.match(await response.text(), new RegExp(`:${httpPort}/admin`));
+	await waitFor(() => old.closed, "the old connection to close");
+
+	const moved = { ...mixer, httpPort, oscPort, url: `http://127.0.0.1:${httpPort}` };
+	assert.equal((await rawRequest(moved, "GET", "/config")).status, 401);
+	assert.equal(await upgradeStatus(t, moved, { path: "/admin" }), 401);
+	const [sender, other] = [await connect(t, moved, { mix: 1 }), await connect(t, moved, { mix: 1 })];
+	assert.equal(await sender.load(levelAddress(4, 1)), -12);
+	await other.load(levelAddress(4, 1));
+	sender.send(levelAddress(4, 1), [-7]);
+	await other.waitForMessage(levelAddress(4, 1), [-7]);
+	await waitFor(() => desk.changes.length, "the change at the desk");
+
+	//a session change on the new port
+	desk.command("session");
+	await mixer.ready(2);
+	assert.equal((await connect(t, moved)).config.channels[0].label, "Kick S2");
+	assert.doesNotMatch(mixer.output, /Uncaught/);
 });

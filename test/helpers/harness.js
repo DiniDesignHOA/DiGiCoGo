@@ -131,8 +131,9 @@ const ALL_RELEASED = {
  * Start a copy of webmixer in its own folder.
  * @param {object|null} options.state - content of state.json, null for a new installation
  * @param {Object.<string, string>} options.plugins - file name => source
+ * @param {string} options.source - folder with the version to start
  */
-async function startMixer(t, desk, { config = {}, state = ALL_RELEASED, mixes, presets, plugins = {}, env = {}, waitUntilReady = true } = {})
+async function startMixer(t, desk, { config = {}, state = ALL_RELEASED, mixes, presets, plugins = {}, env = {}, source = ROOT, waitUntilReady = true } = {})
 {
 	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "webmixer-test-"));
 	//registered before the process starts. Hooks run in order, so stop() is awaited here too
@@ -143,10 +144,10 @@ async function startMixer(t, desk, { config = {}, state = ALL_RELEASED, mixes, p
 		fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
 	});
 
-	fs.copyFileSync(path.join(ROOT, "index.js"), path.join(dir, "index.js"));
-	fs.cpSync(path.join(ROOT, "lib"), path.join(dir, "lib"), { recursive: true });
-	fs.cpSync(path.join(ROOT, "web"), path.join(dir, "web"), { recursive: true });
-	fs.cpSync(path.join(ROOT, "admin"), path.join(dir, "admin"), { recursive: true });
+	for(const name of ["index.js", "lib", "web", "admin"].filter((name) => fs.existsSync(path.join(source, name))))
+	{
+		fs.cpSync(path.join(source, name), path.join(dir, name), { recursive: true });
+	}
 	fs.mkdirSync(path.join(dir, "plugins"));
 	fs.mkdirSync(path.join(dir, "config"));
 	for(const [file, source] of Object.entries(plugins))
@@ -154,8 +155,8 @@ async function startMixer(t, desk, { config = {}, state = ALL_RELEASED, mixes, p
 		fs.writeFileSync(path.join(dir, "plugins", file), source);
 	}
 
-	const httpPort = await freeTcpPort();
-	const oscPort = await freeUdpPort();
+	const httpPort = config.server?.port ?? await freeTcpPort();
+	const oscPort = config.osc?.port ?? await freeUdpPort();
 	const writeConfig = (file, data) => fs.writeFileSync(path.join(dir, "config", file), JSON.stringify(data, null, 2));
 	writeConfig("global.json", {
 		debug: false,
@@ -190,6 +191,7 @@ async function startMixer(t, desk, { config = {}, state = ALL_RELEASED, mixes, p
 		oscPort,
 		url: `http://${LOCALHOST}:${httpPort}`,
 		get output() { return proc.output; },
+		stop: proc.stop,
 		get exited() { return proc.exited === true; },
 		readConfig: (file) => JSON.parse(fs.readFileSync(path.join(dir, "config", file), "utf-8")),
 		ready: (count = 1) => waitFor(
@@ -238,6 +240,8 @@ async function connect(t, mixer, { admin = false, mix } = {})
 		messages: received,
 		send: (address, args = []) => socket.send(JSON.stringify({ address, args })),
 		sendRaw: (text) => socket.send(text),
+		/** stop reading, so the browser doesn't notice that the server closes the connection */
+		pause: () => socket.pause(),
 		openMix: (aux) => socket.send(JSON.stringify({ mix: aux })),
 		/** ask for a value and wait for it. Unknown values can't be changed */
 		load: async (address) =>
@@ -314,6 +318,6 @@ const channelNameAddress = (channel) => `/Input_Channels/${channel}/Channel_Inpu
 const auxNameAddress = (aux) => `/Aux_Outputs/${aux}/Buss_Trim/name`;
 
 module.exports = {
-	waitFor, startDesk, startMixer, connect, upgradeStatus, startExternalDevice,
+	waitFor, startDesk, startMixer, connect, upgradeStatus, startExternalDevice, freeTcpPort, freeUdpPort,
 	levelAddress, panAddress, channelNameAddress, auxNameAddress
 };

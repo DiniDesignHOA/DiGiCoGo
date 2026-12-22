@@ -27,6 +27,7 @@ async function expectRefused(client, desk, messages)
 	client.send(levelAddress(4, 1), [marker]);
 	await waitFor(() => desk.changes.length > before, "the allowed change at the desk");
 	assert.deepEqual(desk.changes.slice(before), [{ address: levelAddress(4, 1), args: [marker] }]);
+	assert.ok(desk.changes.every((msg) => msg.address === levelAddress(4, 1)), "something got through earlier");
 }
 
 describe("rights of musicians", { concurrency: true }, () =>
@@ -173,6 +174,8 @@ describe("rights of musicians", { concurrency: true }, () =>
 		client.send(levelAddress(48, 3), [0]);
 		await waitFor(() => desk.output.includes("[desk] online"), "the desk to come back");
 		assert.equal(await other.load(levelAddress(48, 3)), -12);
+		assert.match(mixer.output, /value is unknown/);
+		assert.doesNotMatch(mixer.output, /Uncaught/);
 		assert.deepEqual(desk.changes, []);
 	});
 
@@ -232,6 +235,23 @@ describe("rights of musicians", { concurrency: true }, () =>
 		await new Promise((resolve) => setTimeout(resolve, 200));
 		assert.ok(desk.changes.length + 1 - count <= 1);
 		assert.deepEqual((await connect(t, mixer, { mix: 1 })).config.aux, []);
+	});
+
+	test("a browser that missed a session change can't change the new session", async (t) =>
+	{
+		const desk = await startDesk(t);
+		const mixer = await startMixer(t, desk, { state: STATE });
+		const stale = await connect(t, mixer, { mix: 1 });
+		await stale.load(levelAddress(1, 1));
+		stale.pause();
+		desk.command("session");
+		await mixer.ready(2);
+
+		const client = await connect(t, mixer, { mix: 1 });
+		await client.load(levelAddress(1, 1));
+		stale.send(levelAddress(1, 1), [0]);
+		await new Promise((resolve) => setTimeout(resolve, 300));
+		assert.deepEqual(desk.changes, []);
 	});
 
 	test("the admin reaches every mix, but only with valid values", async (t) =>
