@@ -94,7 +94,17 @@ let server = null;
  */
 let wss = null;
 
-const mixServerIP = getMainIPAddress();
+/**
+ * The IP address of the network card to listen on. Empty = all of them.
+ */
+const bindAddress = process.env.BIND_ADDRESS || "";
+if(bindAddress && !net.isIPv4(bindAddress))
+{
+	logger.error(`BIND_ADDRESS "${bindAddress}" is not an IPv4 address.`);
+	process.exit(1);
+}
+
+const mixServerIP = bindAddress && bindAddress != "0.0.0.0" ? bindAddress : getMainIPAddress();
 
 /**
  * Protects the admin area. Unauthenticated by default (matches the trusted-LAN
@@ -272,6 +282,19 @@ function buildConfig(isAdmin)
 }
 
 /**
+ * Without the network card we should listen on, webmixer can't work
+ * @param {Error} err
+ */
+function exitOnWrongBindAddress(err)
+{
+	if(err.code == "EADDRNOTAVAIL" && err.syscall != "send")
+	{
+		logger.error(`This computer has no network card with the address ${bindAddress}. Check BIND_ADDRESS.`);
+		process.exit(1);
+	}
+}
+
+/**
  * Start the main web server
  */
 function startServer()
@@ -309,6 +332,7 @@ function startServer()
 	server = http.createServer(app);
 	server.on("error", function(err)
 	{
+		exitOnWrongBindAddress(err);
 		if(err.code == "EADDRINUSE" || err.code == "EACCES")
 		{
 			logger.error(`Web server port ${config.server.port} is ${err.code == "EACCES" ? "not permitted (ports below 1024 need elevated privileges)" : "already in use"}. ` +
@@ -317,7 +341,7 @@ function startServer()
 		}
 		logger.error("Web server error: " + (err && err.stack ? err.stack : err));
 	});
-	server.listen(config.server.port);
+	server.listen(config.server.port, bindAddress || undefined);
 	startWebSocketServer();
 
 	//when a post request occurs in the admin area
@@ -1123,12 +1147,13 @@ function isAcceptable(oscMsg, fromDesk)
 function startOSC()
 {
 	udpPort = new osc.UDPPort({
-		localAddress: "0.0.0.0",
+		localAddress: bindAddress || "0.0.0.0",
 		localPort: config.osc.port
 	});
 
 	udpPort.on("error", function (err)
 	{
+		exitOnWrongBindAddress(err);
 		if(err.code == "EHOSTDOWN" || err.code == "EHOSTUNREACH")
 		{
 			logger.error(err.address + " is not responding");

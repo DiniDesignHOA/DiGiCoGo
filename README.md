@@ -50,6 +50,21 @@ Basic Auth on the admin area:
   default), the admin area remains unauthenticated.
 * `ADMIN_USER` - username to require alongside `ADMIN_PASSWORD`. Defaults to `admin`.
 
+## Security
+
+* **Musicians** need no login. They only see the auxes that are enabled in the admin area
+  and can only change level and pan of the aux they have opened. After a new installation
+  no aux is enabled, so tick them in the admin area first.
+* **OSC messages** are only accepted from the mixing desk and from devices listed under
+  *Additional Devices*. The log names every other device that tried.
+* **Network card**: set `BIND_ADDRESS` to the IP address of one network card to make the web
+  server and OSC available there only. By default webmixer listens on all of them. The desk
+  and all devices have to be reachable through that card.
+* **Level limit**: `config/mixes.json` can limit how loud musicians can set the channels of an
+  aux, for example `{"mixes": {"1": {"maxLevel": 5}}}` for +5 dB on aux 1. Restart to apply.
+* The password is sent unencrypted over HTTP, so only use the admin area in a network you
+  control, and don't reuse a password from elsewhere.
+
 ## Basic Setup Instructions
 
 1. Download repository and navigate to the directory in a shell.

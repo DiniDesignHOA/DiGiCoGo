@@ -81,7 +81,7 @@ function startProcess(t, args, options)
 	const proc = { child, output: "" };
 	child.stdout.on("data", (data) => { proc.output += data; });
 	child.stderr.on("data", (data) => { proc.output += data; });
-	const exited = new Promise((resolve) => child.on("exit", resolve));
+	const exited = new Promise((resolve) => child.on("exit", () => { proc.exited = true; resolve(); }));
 	proc.stop = async () =>
 	{
 		child.kill();
@@ -182,7 +182,7 @@ async function startMixer(t, desk, { config = {}, state = ALL_RELEASED, mixes, p
 	const { ADMIN_PASSWORD, ADMIN_USER, ...cleanEnv } = process.env;
 	proc = startProcess(t, ["index.js"], {
 		cwd: dir,
-		env: { ...cleanEnv, NODE_PATH: path.join(ROOT, "node_modules"), ...env }
+		env: { ...cleanEnv, BIND_ADDRESS: LOCALHOST, NODE_PATH: path.join(ROOT, "node_modules"), ...env }
 	});
 
 	const mixer = {
@@ -190,6 +190,7 @@ async function startMixer(t, desk, { config = {}, state = ALL_RELEASED, mixes, p
 		oscPort,
 		url: `http://${LOCALHOST}:${httpPort}`,
 		get output() { return proc.output; },
+		get exited() { return proc.exited === true; },
 		readConfig: (file) => JSON.parse(fs.readFileSync(path.join(dir, "config", file), "utf-8")),
 		ready: (count = 1) => waitFor(
 			() => proc.output.split("Webmixer ready to use.").length > count,
