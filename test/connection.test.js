@@ -68,15 +68,13 @@ describe("connection to the desk", { concurrency: true }, () =>
 		assert.deepEqual(desk.changes, []);
 	});
 
-	test("loading continues when the desk drops out in the middle of it", async (t) =>
+	test("loading continues after a message was lost", async (t) =>
 	{
-		const desk = await startDesk(t, { channels: 400 });
-		const mixer = await startMixer(t, desk, { waitUntilReady: false });
-		await waitFor(() => desk.received.length > 20, "loading to start");
-		desk.command("offline 0.2");
-		await waitFor(() => desk.output.includes("[desk] online"), "the desk to come back");
-		assert.doesNotMatch(mixer.output, /ready to use/, "the desk must drop out before loading is done");
-		await mixer.ready();
+		const desk = await startDesk(t);
+		desk.command("lose 5");
+		await waitFor(() => desk.output.includes("losing message"), "the command to be accepted");
+		await startMixer(t, desk);
+		assert.match(desk.output, /\[desk\] lost \/Aux_Outputs/);
 	});
 
 	test("a silent desk disconnects the browsers, then everything is read again", async (t) =>

@@ -144,6 +144,8 @@ const state = {
 	names: new Map(),
 	// while offline the desk neither answers nor accepts anything
 	offline: false,
+	// counts down to the message that gets lost, 0 = none
+	loseIn: 0,
 	snapshotIndex: 1,
 	snapshotNames: ["Default", "Walk In", "Band 1", "Support", "Headliner", "Walk Out"],
 	// live send level (dB) / pan (0..1) values, keyed by OSC address, lazily defaulted
@@ -204,6 +206,12 @@ udpPort.on("message", function(oscMsg, timeTag, info)
 {
 	if(state.offline)
 	{
+		return;
+	}
+
+	if(state.loseIn > 0 && --state.loseIn === 0)
+	{
+		console.log(`[desk] lost ${oscMsg.address}`);
 		return;
 	}
 
@@ -282,6 +290,7 @@ const HELP = `Commands:
   session [channels] [auxes]   load another session (new names, default values)
   offline [seconds]            stop answering, optionally only for some seconds
   online                       answer again
+  lose <n>                     lose the n-th message from now on, once
   stereo 1,3,5 | none          set the stereo auxes. Nothing is sent, webmixer sees it on the next load
   set <address> <value>        change a send level, pan or name on the desk
   snapshot <index>             recall a snapshot (-1 = none)`;
@@ -332,6 +341,13 @@ function runCommand(line)
 	if(command === "online" && params.length === 0)
 	{
 		setOffline(false);
+		return true;
+	}
+
+	if(command === "lose" && params.length === 1 && isCount(params[0]))
+	{
+		state.loseIn = parseInt(params[0], 10);
+		console.log(`[desk] losing message ${state.loseIn}`);
 		return true;
 	}
 

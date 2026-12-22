@@ -108,6 +108,7 @@ While the mock desk runs, type a command into its shell and press Enter:
 |---|---|
 | `session [channels] [auxes]` | load another session with new names and default values |
 | `offline [seconds]` / `online` | stop answering, and answer again |
+| `lose <n>` | lose the n-th message from now on, once |
 | `stereo 1,3,5` or `stereo none` | set the stereo auxes, visible after the next load |
 | `set <address> <value>` | change a send level, pan or name on the desk |
 | `snapshot <index>` | recall a snapshot |
