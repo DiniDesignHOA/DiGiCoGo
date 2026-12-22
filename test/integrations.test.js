@@ -2,7 +2,7 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { waitFor, startDesk, startMixer, connect, startExternalDevice, levelAddress } = require("./helpers/harness.js");
+const { waitFor, startDesk, startMixer, connect, startExternalDevice, levelAddress, panAddress, channelNameAddress } = require("./helpers/harness.js");
 
 const NO_SECOND_ADDRESS = "this computer has no second loopback address";
 
@@ -89,4 +89,74 @@ test("plugins can change, block and send messages", async (t) =>
 	]);
 	await waitFor(() => device.received.length, "the plugin's message at the device");
 	assert.equal(device.received[0].address, "/from/plugin");
+});
+
+test("devices that are not registered are ignored", async (t) =>
+{
+	const stranger = await startExternalDevice(t);
+	if(!stranger)
+	{
+		return t.skip(NO_SECOND_ADDRESS);
+	}
+	const desk = await startDesk(t);
+	const mixer = await startMixer(t, desk);
+	const client = await connect(t, mixer, { admin: true });
+
+	stranger.send(mixer, levelAddress(1, 1), [0]);
+	stranger.send(mixer, channelNameAddress(1), ["Hacked"]);
+	stranger.send(mixer, "/Console/Session/!");
+	stranger.send(mixer, "/Anything", [1]);
+	await waitFor(() => mixer.output.includes("not registered"), "the warning in the log");
+
+	//anything that got through would have arrived before this one
+	desk.command(`set ${levelAddress(2, 2)} -8`);
+	await client.waitForMessage(levelAddress(2, 2), [-8]);
+	assert.deepEqual(client.messages.map((msg) => msg.address), [levelAddress(2, 2)]);
+	assert.deepEqual(desk.changes, []);
+	assert.equal(client.closed, false);
+	assert.equal(mixer.output.split("not registered").length, 2, "one warning per device is enough");
+});
+
+test("registered devices can't send invalid values or pretend to be the desk", async (t) =>
+{
+	const device = await startExternalDevice(t);
+	if(!device)
+	{
+		return t.skip(NO_SECOND_ADDRESS);
+	}
+	const desk = await startDesk(t);
+	const mixer = await startMixer(t, desk, { config: externalConfig(device) });
+	const client = await connect(t, mixer, { admin: true });
+
+	for(const value of [NaN, Infinity, -Infinity, 10.5, 99, -151, "0"])
+	{
+		device.send(mixer, levelAddress(1, 1), [value]);
+	}
+	device.send(mixer, levelAddress(1, 1));
+	device.send(mixer, panAddress(1, 1), [1.5]);
+	device.send(mixer, panAddress(1, 1), [-0.5]);
+	device.send(mixer, "/Console/Session/!");
+	device.send(mixer, "/Console/Input_Channels", [999]);
+	device.send(mixer, levelAddress(1, 1), [-5]);
+
+	await waitFor(() => desk.changes.length, "the valid change at the desk");
+	assert.deepEqual(desk.changes, [{ address: levelAddress(1, 1), args: [-5] }]);
+	assert.equal(client.closed, false);
+	assert.equal((await connect(t, mixer, { admin: true })).config.channels.length, 4);
+});
+
+test("a question from an external device writes nothing to the desk", async (t) =>
+{
+	const device = await startExternalDevice(t);
+	if(!device)
+	{
+		return t.skip(NO_SECOND_ADDRESS);
+	}
+	const desk = await startDesk(t);
+	const mixer = await startMixer(t, desk, { config: externalConfig(device) });
+	device.send(mixer, channelNameAddress(1) + "/?");
+	await waitFor(() => device.received.some((msg) => msg.address === channelNameAddress(1)), "the answer");
+	device.send(mixer, "/last", [1]);
+	await waitFor(() => desk.changes.length, "the last message at the desk");
+	assert.deepEqual(desk.changes, [{ address: "/last", args: [1] }]);
 });

@@ -5,11 +5,14 @@ const express = require("express");
 const http = require('http');
 const webSocket = require("ws");
 const fs = require('fs');
+const net = require('net');
+const dns = require('dns/promises');
 
 const configManager = require("./lib/config/configManager.js")
 const logger = require('./lib/logging/logger.js');
 const { getMainIPAddress, generateColour } = require('./lib/utils/utils.js');
 const { createAdminAuth, isSameOrigin } = require('./lib/adminAuth.js');
+const { parseSend, isValidSendValue } = require('./lib/oscRules.js');
 
 /**
  * Stores global configuration for webmixer
@@ -255,7 +258,9 @@ function startServer()
 		config.debug = req.body.debug == "debug";
 		logger.setDebug(config.debug);
 
-		config.desk.ip = req.body.desk_ip;
+		const deskIP = String(req.body.desk_ip ?? "").trim();
+		const deskChanged = config.desk.ip != deskIP || config.desk.port != req.body.desk_port;
+		config.desk.ip = deskIP;
 		config.desk.port = req.body.desk_port;
 
 		config.externalDevices = [];
@@ -266,7 +271,7 @@ function startServer()
 				config.externalDevices.push({
 					broadcast: req.body.externalBroadcast[x] == "true",
 					name: req.body.externalName[x],
-					ip: req.body.externalIP[x],
+					ip: req.body.externalIP[x].trim(),
 					port: req.body.externalReceive[x],
 					loopback: req.body.externalLoopback[x] == "true"
 				});
@@ -345,8 +350,15 @@ function startServer()
 			}
 		}
 
+		refreshTrustedSources();
+
 		//force webmixer client and admin connections to reload
 		closeAllWebsocketConnections();
+
+		if(deskChanged)
+		{
+			reloadFromDesk();
+		}
 
 		if(oscPortChanged)
 		{
@@ -813,6 +825,8 @@ function fetchValues()
 		return;
 	}
 
+	refreshTrustedSources();
+
 	logger.debug("Requesting values from Mixing Desk");
 	loadNextRequiredParameter();
 
@@ -867,6 +881,73 @@ function checkDesk()
 }
 
 /**
+ * The IP addresses we accept OSC messages from => the address as entered in the admin area
+ * @type {Map<string, string>}
+ */
+let trustedSources = new Map();
+
+/**
+ * Update the list of trusted IP addresses. The desk comes last, so it wins when an
+ * external device runs on the same address.
+ */
+async function refreshTrustedSources()
+{
+	const desk = config.desk.ip;
+	const hosts = [...(config.externalDevices ?? []).map((external) => external.ip), desk].filter(Boolean);
+	const sources = new Map();
+	for(const host of hosts)
+	{
+		if(net.isIPv4(host))
+		{
+			sources.set(host, host);
+			continue;
+		}
+		try
+		{
+			sources.set((await dns.lookup(host, { family: 4 })).address, host);
+		}
+		catch(e)
+		{
+			logger.warn(`Could not find the address of "${host}".`);
+		}
+	}
+
+	//ignore a slow lookup when the config has changed in the meantime
+	if(desk === config.desk.ip)
+	{
+		trustedSources = sources;
+	}
+}
+
+/**
+ * IP addresses whose messages were refused, to log each of them only once
+ * @type {Set<string>}
+ */
+const refusedSources = new Set();
+
+/**
+ * Whether an OSC message is allowed to come from this source
+ * @param {object} oscMsg
+ * @param {boolean} fromDesk
+ */
+function isAcceptable(oscMsg, fromDesk)
+{
+	//only the desk knows about its session and structure, others may just ask
+	if(!fromDesk && oscMsg.address.startsWith("/Console/") && !oscMsg.address.endsWith("/?"))
+	{
+		return false;
+	}
+
+	const send = parseSend(oscMsg.address);
+	if(send && !send.isQuery)
+	{
+		const value = oscMsg.args?.[0];
+		return fromDesk ? Number.isFinite(value) : isValidSendValue(send.parameter, value);
+	}
+	return true;
+}
+
+/**
  * Start listening to OSC messages from the network
  */
 function startOSC()
@@ -897,7 +978,30 @@ function startOSC()
 	udpPort.on("message", function(oscMsg, timeTag, info)
 	{
 		logger.debug("Message received over UDP: " + JSON.stringify(oscMsg));
-		lastDeskMessage = Date.now();
+
+		//the address as entered in the admin area. broadcast() uses it to skip the sender
+		const source = trustedSources.get(info.address);
+		if(source === undefined)
+		{
+			if(!refusedSources.has(info.address) && refusedSources.size < 100)
+			{
+				refusedSources.add(info.address);
+				logger.warn(`Ignoring OSC messages from ${info.address}, because it is not registered as desk or external device.`);
+			}
+			return;
+		}
+
+		const fromDesk = source === config.desk.ip;
+		if(fromDesk)
+		{
+			lastDeskMessage = Date.now();
+		}
+
+		if(!isAcceptable(oscMsg, fromDesk))
+		{
+			logger.warn(`Ignoring invalid message from ${info.address}: ${JSON.stringify(oscMsg)}`);
+			return;
+		}
 
 		//session has changed. Reload
 		if(oscMsg.address == "/Console/Session/!")
@@ -919,6 +1023,12 @@ function startOSC()
 			return;
 		}
 
+		//while loading only the desk can tell us its values
+		if(!loaded && !fromDesk)
+		{
+			return;
+		}
+
 		processSnapshotMsg(oscMsg);
 
 		maybeCacheResponse(oscMsg);
@@ -933,11 +1043,11 @@ function startOSC()
 		const key = oscMsg.address.slice(0,-2);
 		if(oscMsg.address.substr(-2) == "/?" && cache.has(key))
 		{
-			broadcast(cache.get(key));
+			broadcast(cache.get(key), config.desk.ip); //the desk knows its own values
 			return;
 		}
 
-		broadcast(oscMsg, info.address); //send to everyone except the IP that it came from
+		broadcast(oscMsg, source); //send to everyone except the IP that it came from
 	});
 
 	udpPort.on("ready", fetchValues);

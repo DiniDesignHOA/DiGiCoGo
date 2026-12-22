@@ -104,4 +104,24 @@ describe("connection to the desk", { concurrency: true }, () =>
 		assert.equal(client.closed, false);
 		assert.deepEqual(desk.changes, []);
 	});
+
+	test("the desk may be entered as a host name", async (t) =>
+	{
+		const desk = await startDesk(t);
+		const mixer = await startMixer(t, desk, { config: { desk: { ip: "localhost", port: desk.port } } });
+		assert.equal((await connect(t, mixer)).config.channels.length, 4);
+	});
+
+	test("another desk address in the admin area loads everything from there", async (t) =>
+	{
+		const [first, second] = [await startDesk(t, { channels: 4 }), await startDesk(t, { channels: 7 })];
+		const mixer = await startMixer(t, first);
+		await fetch(mixer.url + "/admin", { method: "POST", body: new URLSearchParams({
+			server_port: mixer.httpPort, osc_port: mixer.oscPort, desk_ip: " 127.0.0.1 ", desk_port: second.port
+		}) });
+		await mixer.ready(2);
+		assert.equal((await connect(t, mixer)).config.channels.length, 7);
+		assert.equal(mixer.readConfig("global.json").desk.ip, "127.0.0.1");
+		assert.deepEqual(second.changes, []);
+	});
 });
