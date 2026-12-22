@@ -2,7 +2,8 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { waitFor, startDesk, startMixer, connect, auxNameAddress } = require("./helpers/harness.js");
+const http = require("node:http");
+const { waitFor, startDesk, startMixer, connect, upgradeStatus, auxNameAddress } = require("./helpers/harness.js");
 
 const STATE = {
 	uuid: "", name: "Default", sessionName: "",
@@ -38,15 +39,103 @@ test("the mixer opens at / and the admin area at /admin", async (t) =>
 	assert.match(await admin.text(), /name="desk_ip"/);
 });
 
-test("ADMIN_PASSWORD protects /admin", async (t) =>
+/** ask without letting fetch() clean up the path */
+function rawRequest(mixer, method, path, headers = {})
+{
+	return new Promise((resolve, reject) =>
+	{
+		http.request({ host: "127.0.0.1", port: mixer.httpPort, method, path, headers }, (response) =>
+		{
+			let body = "";
+			response.on("data", (data) => { body += data; });
+			response.on("end", () => resolve({ status: response.statusCode, body }));
+		}).on("error", reject).end();
+	});
+}
+
+const AUTHORIZATION = "Basic " + Buffer.from("admin:test-only").toString("base64");
+
+test("ADMIN_PASSWORD protects every admin page and interface", async (t) =>
+{
+	const preset = { ...STATE, uuid: "1", name: "Show", lastChanged: "" };
+	const mixer = await startMixer(t, await startDesk(t), { env: { ADMIN_PASSWORD: "test-only" }, presets: [preset] });
+	const routes = [
+		["GET", "/admin"], ["POST", "/admin"], ["GET", "/admin/token"],
+		["GET", "/admin.html"], ["GET", "/admin.js"], ["GET", "/admin.css"],
+		["GET", "/config"], ["GET", "/aux"], ["GET", "/channels"],
+		["GET", "/api/presets"], ["GET", "/api/presets/1/download"],
+		["POST", "/api/presets/save-current-state"], ["POST", "/api/presets/1/load"], ["DELETE", "/api/presets/1"]
+	];
+	for(const [method, path] of routes)
+	{
+		assert.equal((await rawRequest(mixer, method, path)).status, 401, `${method} ${path}`);
+	}
+	assert.equal(mixer.readConfig("presets.json").length, 1);
+
+	for(const path of ["/admin", "/admin.html", "/admin.js", "/admin.css", "/config", "/aux", "/channels", "/api/presets"])
+	{
+		assert.equal((await rawRequest(mixer, "GET", path, { authorization: AUTHORIZATION })).status, 200, path);
+	}
+	assert.equal((await fetch(mixer.url + "/")).status, 200);
+});
+
+test("unusual spellings do not get around the password", async (t) =>
 {
 	const mixer = await startMixer(t, await startDesk(t), { env: { ADMIN_PASSWORD: "test-only" } });
-	const status = async (options) => (await fetch(mixer.url + "/admin", options)).status;
-	const authorization = "Basic " + Buffer.from("admin:test-only").toString("base64");
-	assert.equal(await status(), 401);
-	assert.equal(await status({ method: "POST" }), 401);
-	assert.equal(await status({ headers: { authorization } }), 200);
-	assert.equal((await fetch(mixer.url + "/")).status, 200);
+	const paths = [
+		"/ADMIN.HTML", "/%61dmin.html", "//admin.html", "/./admin.html", "/images/../admin.html", "/images/..%2fadmin.html",
+		"/admin.html/", "/admin.html.", "/admin.html::$DATA", "/ADMIN~1.HTM", "/../admin/admin.html", "/..%5cadmin%5cadmin.html",
+		"/Config", "/%63onfig", "//config", "/config/", "/config/global.json", "/API/presets"
+	];
+	for(const path of paths)
+	{
+		const { status, body } = await rawRequest(mixer, "GET", path);
+		assert.ok(status >= 400, `${path} answered ${status}`);
+		assert.doesNotMatch(body, /desk_ip|"desk"/, path);
+	}
+});
+
+test("the admin WebSocket needs the token, with and without a password", async (t) =>
+{
+	const desk = await startDesk(t);
+	for(const env of [{}, { ADMIN_PASSWORD: "test-only" }])
+	{
+		const mixer = await startMixer(t, desk, { env });
+		assert.equal(await upgradeStatus(t, mixer, { path: "/admin" }), 401);
+		assert.equal(await upgradeStatus(t, mixer, { path: "/admin", protocols: ["wrong"] }), 401);
+		assert.equal(await upgradeStatus(t, mixer, { path: "/admin?token=wrong" }), 401);
+		const { token } = JSON.parse((await rawRequest(mixer, "GET", "/admin/token", { authorization: AUTHORIZATION })).body);
+		assert.equal(await upgradeStatus(t, mixer, { path: "/admin", protocols: [token] }), 101);
+	}
+});
+
+test("other websites can neither change settings nor connect", async (t) =>
+{
+	const desk = await startDesk(t);
+	const mixer = await startMixer(t, desk);
+	const origin = "http://evil.example";
+	const post = (headers) => fetch(mixer.url + "/admin", { method: "POST", headers, body: adminForm(mixer, desk, [["debug", "debug"]]) });
+
+	assert.equal((await post({ origin })).status, 403);
+	assert.equal(mixer.readConfig("global.json").debug, false);
+	assert.equal((await post({ origin: mixer.url })).status, 200);
+	assert.equal(mixer.readConfig("global.json").debug, true);
+
+	assert.equal(await upgradeStatus(t, mixer, { headers: { origin } }), 403);
+	assert.equal(await upgradeStatus(t, mixer, { headers: { origin: mixer.url } }), 101);
+});
+
+test("a missing password is reported to the admin page and in the log", async (t) =>
+{
+	const desk = await startDesk(t);
+	const open = await startMixer(t, desk);
+	assert.equal((await (await fetch(open.url + "/config")).json()).adminPasswordSet, false);
+	assert.match(open.output, /admin area is not protected/);
+
+	const closed = await startMixer(t, desk, { env: { ADMIN_PASSWORD: "test-only" } });
+	const config = JSON.parse((await rawRequest(closed, "GET", "/config", { authorization: AUTHORIZATION })).body);
+	assert.equal(config.adminPasswordSet, true);
+	assert.doesNotMatch(closed.output, /not protected|test-only/);
 });
 
 test("the selection saved in state.json is used", async (t) =>

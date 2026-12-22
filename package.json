@@ -45,7 +45,8 @@
             "index.js"
         ],
         "assets": [
-            "web/**/*"
+            "web/**/*",
+            "admin/**/*"
         ],
         "ignore": [
             "config.json"

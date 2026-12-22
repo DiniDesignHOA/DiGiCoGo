@@ -575,6 +575,7 @@ function loadConfig()
 			deskIP.value = json.desk.ip == "" ? json.server.ip.replace(/\.\d+$/, "") + "." : json.desk.ip;
 			deskReceivePort.value = deskPort;
 			debug.checked = json.debug == true;
+			document.getElementById("passwordWarning").hidden = json.adminPasswordSet;
 	
 			clearExternals();
 			for(let external of json.externalDevices)
@@ -800,13 +801,29 @@ function noConnection()
 /**
  * Start the connection to the server
  */
-function startWebsocket()
+async function startWebsocket()
 {
+	//retry when the server can't be reached. The token changes when the server restarts
+	clearTimeout(timeout);
+	timeout = setTimeout(startWebsocket, WEBSOCKET_TIMEOUT);
+
+	let token;
+	try
+	{
+		token = (await (await fetch("/admin/token")).json()).token;
+	}
+	catch(err)
+	{
+		return;
+	}
+
 	if(ws)
 	{
+		ws.onclose = null;
+		ws.onerror = null;
 		ws.close();
 	}
-	ws = new WebSocket("ws://" + document.location.host);
+	ws = new WebSocket("ws://" + document.location.host + "/admin", [token]);
 	ws.onopen = onOpen;
 	ws.onmessage = onMessage;
 	ws.onclose = noConnection;

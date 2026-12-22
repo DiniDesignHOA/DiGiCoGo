@@ -138,6 +138,7 @@ async function startMixer(t, desk, { config = {}, state, presets, plugins = {}, 
 	fs.copyFileSync(path.join(ROOT, "index.js"), path.join(dir, "index.js"));
 	fs.cpSync(path.join(ROOT, "lib"), path.join(dir, "lib"), { recursive: true });
 	fs.cpSync(path.join(ROOT, "web"), path.join(dir, "web"), { recursive: true });
+	fs.cpSync(path.join(ROOT, "admin"), path.join(dir, "admin"), { recursive: true });
 	fs.mkdirSync(path.join(dir, "plugins"));
 	fs.mkdirSync(path.join(dir, "config"));
 	for(const [file, source] of Object.entries(plugins))
@@ -191,12 +192,32 @@ async function startMixer(t, desk, { config = {}, state, presets, plugins = {}, 
 }
 
 /**
+ * Try to open a WebSocket.
+ * @returns the HTTP status when the server refuses, otherwise 101
+ */
+function upgradeStatus(t, mixer, { path = "/", protocols = [], headers = {} } = {})
+{
+	const socket = new WebSocket(`ws://${LOCALHOST}:${mixer.httpPort}${path}`, protocols, { headers });
+	t.after(() => socket.terminate());
+	socket.on("error", () => {});
+	return new Promise((resolve) =>
+	{
+		socket.on("open", () => resolve(101));
+		socket.on("unexpected-response", (request, response) => resolve(response.statusCode));
+	});
+}
+
+/**
  * Connect like a browser does.
+ * @param {boolean} options.admin - connect like the admin page
  * @returns client.config is the first message, client.messages all later ones
  */
-async function connect(t, mixer)
+async function connect(t, mixer, { admin = false } = {})
 {
-	const socket = new WebSocket(`ws://${LOCALHOST}:${mixer.httpPort}`);
+	const url = `ws://${LOCALHOST}:${mixer.httpPort}`;
+	const socket = admin ?
+		new WebSocket(url + "/admin", [(await (await fetch(mixer.url + "/admin/token")).json()).token]) :
+		new WebSocket(url);
 	const received = [];
 	const client = {
 		closed: false,
@@ -268,6 +289,6 @@ const channelNameAddress = (channel) => `/Input_Channels/${channel}/Channel_Inpu
 const auxNameAddress = (aux) => `/Aux_Outputs/${aux}/Buss_Trim/name`;
 
 module.exports = {
-	waitFor, startDesk, startMixer, connect, startExternalDevice,
+	waitFor, startDesk, startMixer, connect, upgradeStatus, startExternalDevice,
 	levelAddress, panAddress, channelNameAddress, auxNameAddress
 };

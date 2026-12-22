@@ -9,7 +9,7 @@ const fs = require('fs');
 const configManager = require("./lib/config/configManager.js")
 const logger = require('./lib/logging/logger.js');
 const { getMainIPAddress, generateColour } = require('./lib/utils/utils.js');
-const { createAdminAuthMiddleware } = require('./lib/adminAuth.js');
+const { createAdminAuth, isSameOrigin } = require('./lib/adminAuth.js');
 
 /**
  * Stores global configuration for webmixer
@@ -82,6 +82,16 @@ let server = null;
 let wss = null;
 
 const mixServerIP = getMainIPAddress();
+
+/**
+ * Protects the admin area. Unauthenticated by default (matches the trusted-LAN
+ * deployment model); set ADMIN_USER/ADMIN_PASSWORD to require Basic Auth instead.
+ */
+const adminAuth = createAdminAuth();
+if(!adminAuth.passwordSet)
+{
+	logger.warn("The admin area is not protected. Set ADMIN_PASSWORD to require a password.");
+}
 
 
 /**
@@ -183,11 +193,21 @@ function startServer()
 	// Create an Express-based Web Socket server that clients can connect to
 	let app = express();
 
-	// Apply no-cache policy for admin endpoints to prevent stale browser state
-	app.use(["/admin", "/admin.html", "/admin.js", "/admin.css"], (req, res, next) => {
-		res.set("Cache-Control", "no-store");
+	// Only our own pages may change something
+	app.use((req, res, next) => {
+		if(!["GET", "HEAD", "OPTIONS"].includes(req.method) && !isSameOrigin(req))
+		{
+			return res.status(403).send("Forbidden");
+		}
 		next();
 	});
+
+	// Everything that belongs to the admin area needs the password and must not be cached.
+	// The admin files are kept outside of /web, so the static files below can't expose them.
+	app.use(["/admin", "/admin.html", "/admin.js", "/admin.css", "/config", "/aux", "/channels", "/api"], (req, res, next) => {
+		res.set("Cache-Control", "no-store");
+		next();
+	}, adminAuth.middleware);
 
 	// Tell express to use all the static files in /web
 	app.use("/", express.static(__dirname + "/web"));
@@ -214,12 +234,8 @@ function startServer()
 	server.listen(config.server.port);
 	startWebSocketServer();
 
-	// Protects the admin area. Unauthenticated by default (matches the trusted-LAN
-	// deployment model); set ADMIN_USER/ADMIN_PASSWORD to require Basic Auth instead.
-	const requireAdminAuth = createAdminAuthMiddleware();
-
 	//when a post request occurs in the admin area
-	app.post('/admin', requireAdminAuth, (req, res) => {
+	app.post('/admin', (req, res) => {
 
 		//update config with new values
 		let portChanged = false;
@@ -360,12 +376,23 @@ function startServer()
 			return;
 		}
 
-		res.sendFile(__dirname + "/web/admin.html");
+		res.sendFile(__dirname + "/admin/admin.html");
 	});
 
 	//when a get request occurs in the admin area
-	app.get('/admin', requireAdminAuth, (req, res) => {
-		res.sendFile(__dirname + "/web/admin.html");
+	app.get(['/admin', '/admin.html'], (req, res) => {
+		res.sendFile(__dirname + "/admin/admin.html");
+	});
+	app.get('/admin.js', (req, res) => {
+		res.sendFile(__dirname + "/admin/admin.js");
+	});
+	app.get('/admin.css', (req, res) => {
+		res.sendFile(__dirname + "/admin/admin.css");
+	});
+
+	//the admin page needs this token to open its web socket
+	app.get('/admin/token', (req, res) => {
+		res.json({ token: adminAuth.token });
 	});
 
 	//provide the current config to the admin area when it has been requested by ajax.
@@ -375,7 +402,7 @@ function startServer()
 			config.server = {};
 		}
 		config.server.ip = mixServerIP;
-		res.json(config);
+		res.json({ ...config, adminPasswordSet: adminAuth.passwordSet });
 	});
 
 	app.get('/api/presets', (req, res) => {
@@ -609,10 +636,32 @@ function getServerURL()
 	return url;
 }
 
+/**
+ * Whether a web socket is opened by the admin page
+ * @param {http.IncomingMessage} req
+ */
+function isAdminSocket(req)
+{
+	return req.url.split("?")[0] == "/admin";
+}
+
 function startWebSocketServer() {
 	// Create the web socket server
 	wss = new webSocket.Server({
-		server: server
+		server: server,
+		maxPayload: 4096,
+		verifyClient: function(info, callback)
+		{
+			if(!isSameOrigin(info.req))
+			{
+				return callback(false, 403);
+			}
+			if(isAdminSocket(info.req) && !adminAuth.isValidToken(info.req.headers["sec-websocket-protocol"]))
+			{
+				return callback(false, 401);
+			}
+			callback(true);
+		}
 	});
 
 	//when a webmixer user has connected
@@ -624,6 +673,12 @@ function startWebSocketServer() {
 			socket.close();
 			return;
 		}
+
+		//invalid data closes the connection, "close" below does the rest
+		socket.on("error", function(err)
+		{
+			logger.warn("Websocket client error: " + err.message);
+		});
 
 		//save the new connection
 		connections.push(socket);
