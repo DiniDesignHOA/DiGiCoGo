@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Mixer auf Tablet und Computer</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Semi+Condensed:wght@500;600&display=swap">
+<style>
+body{margin:0;background:#121417}
+a{color:#8CCBEE}a:hover{color:#B9E0F5}
+button{font:inherit;color:inherit;border:0;cursor:pointer;touch-action:none}
+button:focus-visible{outline:3px solid #fff;outline-offset:2px}
+</style>
+</helmet>
+<div style="width: 1180px; height: 820px; box-sizing: border-box; background: #121417; color: #EEF1F3; font-family: Barlow, sans-serif; display: flex; flex-direction: column; overflow: hidden; user-select: none">
+  <div style="height: 68px; box-sizing: border-box; padding: 0 20px; display: flex; align-items: center; gap: 16px; background: #1B1E22">
+    <h1 style="margin: 0; font-size: 24px; font-weight: 600; flex: 1">{{auxName}}</h1>
+    <div style="font-size: 16px; color: #B4BCC4">{{kind}}</div>
+    <div style="font-size: 16px; color: #B4BCC4">Snapshot: Zweiter Akt</div>
+    <div style="display: flex; align-items: center; gap: 8px; font-size: 16px; color: #B4BCC4; margin-right: 12px"><span style="width: 10px; height: 10px; border-radius: 50%; background: #7CC48D"></span>Pult verbunden</div>
+    <button onClick="{{toggleFine}}" aria-pressed="{{fine}}" style="height: 44px; padding: 0 20px; border-radius: 6px; font-size: 16px; font-weight: 600; background: {{fineBg}}; color: {{fineFg}}">Fein</button>
+  </div>
+  <div style="flex: 1; min-height: 0; display: flex">
+    <div style="width: 172px; box-sizing: border-box; padding: 16px 12px; display: flex; flex-direction: column; gap: 8px; background: #17191D">
+      <sc-for list="{{auxes}}" as="a" hint-placeholder-count="6">
+        <button onClick="{{a.pick}}" aria-pressed="{{a.on}}" style="height: 56px; padding: 0 12px; border-radius: 6px; text-align: left; font-size: 16px; font-weight: 600; background: {{a.bg}}; color: {{a.fg}}; display: flex; align-items: center; gap: 10px"><span style="width: 12px; height: 12px; border-radius: 3px; background: {{a.dot}}; flex: none"></span>{{a.name}}</button>
+      </sc-for>
+    </div>
+    <div style="flex: 1; min-width: 0; padding: 16px; display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 8px">
+      <sc-for list="{{strips}}" as="s" hint-placeholder-count="10">
+        <div style="display: flex; flex-direction: column; background: #1F2327; border-radius: 6px; overflow: hidden">
+          <div style="height: 48px; display: flex; align-items: center; justify-content: center; background: {{s.color}}; color: #121417; font-family: 'Barlow Semi Condensed', sans-serif; font-weight: 600; font-size: 17px; white-space: nowrap">{{s.name}}</div>
+          <div style="height: 44px; display: flex; align-items: center; justify-content: center; font-size: 19px; font-weight: 600; font-variant-numeric: tabular-nums">{{s.db}}</div>
+          <div onPointerDown="{{s.down}}" onPointerMove="{{s.move}}" onPointerUp="{{s.up}}" onPointerCancel="{{s.up}}" style="flex: 1; position: relative; margin: 20px 0 32px; touch-action: none; cursor: grab">
+            <sc-for list="{{ticks}}" as="t" hint-placeholder-count="6">
+              <div style="position: absolute; left: 6px; right: 8px; bottom: {{t.pos}}; height: 0; display: flex; align-items: center; gap: 6px; font-size: 12px; color: {{t.fg}}"><span style="width: 22px; text-align: right">{{t.label}}</span><span style="flex: 1; height: {{t.h}}; background: {{t.line}}"></span></div>
+            </sc-for>
+            <div style="position: absolute; left: 67%; margin-left: -3px; width: 6px; top: 0; bottom: 0; border-radius: 3px; background: #0B0C0E"></div>
+            <div style="position: absolute; left: 67%; margin-left: -3px; width: 6px; bottom: 0; height: {{s.pos}}; border-radius: 3px; background: {{accent}}"></div>
+            <button onKeyDown="{{s.key}}" aria-label="{{s.aria}}" style="position: absolute; left: 67%; bottom: {{s.pos}}; margin-left: -23px; margin-bottom: -32px; width: 46px; height: 64px; padding: 0; border-radius: 5px; background: {{s.cap}}; box-shadow: 0 4px 10px rgba(0,0,0,.55); display: flex; align-items: center"><span style="display: block; width: 100%; height: 4px; background: #121417"></span></button>
+          </div>
+          <div style="padding: 0 6px 6px; background: #191C20; opacity: {{panDim}}">
+            <div onPointerDown="{{s.panDown}}" onPointerMove="{{s.panMove}}" onPointerUp="{{s.up}}" onPointerCancel="{{s.up}}" style="position: relative; height: 40px; margin: 0 6px; touch-action: none; cursor: ew-resize"><span style="position: absolute; left: 0; right: 0; top: 17px; height: 6px; border-radius: 3px; background: #0B0C0E"></span><span style="position: absolute; top: 9px; left: {{s.pan}}; margin-left: -6px; width: 12px; height: 22px; border-radius: 3px; background: #EEF1F3"></span></div>
+            <div style="display: flex; gap: 2px"><sc-for list="{{s.pans}}" as="b" hint-placeholder-count="3"><button onClick="{{b.go}}" disabled="{{mono}}" aria-label="{{b.aria}}" style="flex: 1; height: 44px; padding: 0; border-radius: 4px; font-size: 15px; font-weight: 600; background: {{b.bg}}; color: {{b.fg}}">{{b.label}}</button></sc-for></div>
+          </div>
+        </div>
+      </sc-for>
+    </div>
+  </div>
+  <div style="height: 68px; box-sizing: border-box; padding: 0 16px 0 188px; display: flex; align-items: center; gap: 8px; background: #1B1E22">
+    <sc-for list="{{layers}}" as="l" hint-placeholder-count="3">
+      <button onClick="{{l.pick}}" aria-pressed="{{l.on}}" style="height: 44px; min-width: 132px; padding: 0 18px; border-radius: 6px; font-size: 16px; font-weight: 600; background: {{l.bg}}; color: {{l.fg}}">{{l.name}}</button>
+    </sc-for>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1180,"height":820}}'>
+const D='#E3AC62',G='#6FBDE8',K='#BFA6F0',V='#F2909D',P='#86CB97';
+const LAYERS=[
+ ['Band',[['Kick',D],['Snare',D],['Hi-Hat',D],['Toms',D],['Overhead',D],['Bass',G],['Gitarre',G],['Akustik',G],['Keys',K],['Klick',P]]],
+ ['Ensemble',[['Solo 1',V],['Solo 2',V],['Solo 3',V],['Solo 4',V],['Solo 5',V],['Solo 6',V],['Chor 1',V],['Chor 2',V],['Chor 3',V],['Chor 4',V]]],
+ ['Zuspieler',[['Playback',P],['Atmo',P],['Effekte',P],['Video',P],['Klick',P],['Talkback',K],['Regie',K],['Hall kurz',G],['Hall lang',G],['Delay',G]]]];
+const AUX=[['Gitarre','#6FBDE8',1],['Bass','#86CB97',0],['Drums','#E3AC62',1],['Keys','#BFA6F0',1],['Solisten','#F2909D',0],['Bühne','#C5CCD2',0]];
+const PAN=[.5,.5,.36,.58,.5,.5,.3,.68,.5,.5];
+const toPos=(db)=>db<=-90?0:Math.pow(100,(db+90)/100)/100;
+const toDb=(p)=>p<=0.012?-150:Math.log(p*100)/Math.log(100)*100-90;
+class Component extends DCLogic {
+  state={aux:0,layer:0,fine:false,v:{},pan:{},held:null};
+  drag=null;
+  start(i){const base=[-14,-9,-22,-17,-26,-4,0,-11,-7,-2];return toPos(base[(i+this.state.aux*3+this.state.layer*2)%10]);}
+  set(k,p){p=Math.max(0,Math.min(1,p));this.setState((s)=>({v:{...s.v,[k]:p}}));}
+  renderVals(){
+    const s=this.state, ac=AUX[s.aux][1], st=!!AUX[s.aux][2];
+    const strips=LAYERS[s.layer][1].map(([name,color],i)=>{
+      const k=s.aux+'-'+s.layer+'-'+i, p=s.v[k]??this.start(i), db=toDb(p), pn=st?(s.pan[k]??PAN[i]):.5, setPan=(x)=>{if(st)this.setState((o)=>({pan:{...o.pan,[k]:Math.max(0,Math.min(1,x))}}));};
+      const txt=db<=-90?'−∞':(db>0.04?'+':'')+(Math.abs(db)<0.05?'0,0':db.toFixed(1).replace('.',',').replace('-','−'));
+      return {name,color,db:txt,pos:(p*100)+'%',pan:pn*100+'%',
+        pans:[['L',0,'ganz links'],['M',.5,'Mitte'],['R',1,'ganz rechts']].map(([label,x,t])=>{const at=st&&Math.abs(pn-x)<.005;return {label,aria:name+' '+t,bg:at?'#EEF1F3':'#2D3238',fg:at?'#121417':'#EEF1F3',go:()=>setPan(x)};}),
+        panDown:(e)=>{if(!st)return;e.currentTarget.setPointerCapture(e.pointerId);this.drag={k:'pan'+k,x:e.clientX,p:pn,w:e.currentTarget.offsetWidth};},
+        panMove:(e)=>{const d=this.drag;if(!d||d.k!=='pan'+k)return;setPan(d.p+(e.clientX-d.x)/d.w);},aria:name+', '+txt+' dB. Pfeiltasten ändern den Pegel',cap:s.held===k?'#FFFFFF':'#D5DADF',
+        down:(e)=>{e.currentTarget.setPointerCapture(e.pointerId);this.drag={k,y:e.clientY,p,h:e.currentTarget.offsetHeight};this.setState({held:k});},
+        move:(e)=>{const d=this.drag;if(!d||d.k!==k)return;const q=d.p+(d.y-e.clientY)/d.h*(this.state.fine?0.25:1);d.p=Math.max(0,Math.min(1,q));d.y=e.clientY;this.set(k,d.p);},
+        up:()=>{this.drag=null;this.setState({held:null});},
+        key:(e)=>{const d={ArrowUp:1,ArrowDown:-1}[e.key];if(d){e.preventDefault();this.set(k,p+d*(s.fine?0.003:0.012));}}};
+    });
+    return {strips,mono:!st,panDim:st?1:.35,kind:st?'Stereo':'Mono, Panorama gesperrt',accent:ac,auxName:'Monitormix '+AUX[s.aux][0],fine:s.fine,fineBg:s.fine?'#EEF1F3':'#2D3238',fineFg:s.fine?'#121417':'#EEF1F3',
+      toggleFine:()=>this.setState({fine:!s.fine}),
+      ticks:[10,0,-10,-20,-30,-50].map((t)=>({label:t>0?'+'+t:(''+t).replace('-','−'),pos:toPos(t)*100+'%',fg:t===0?'#FFFFFF':'#A5AEB7',line:t===0?'#C5CCD2':'#3A4047',h:t===0?'2px':'1px'})),
+      auxes:AUX.map(([name,c],i)=>({name,on:i===s.aux,dot:i===s.aux?'#121417':c,bg:i===s.aux?c:'#23272C',fg:i===s.aux?'#121417':'#EEF1F3',pick:()=>this.setState({aux:i})})),
+      layers:LAYERS.map(([name],i)=>({name,on:i===s.layer,bg:i===s.layer?'#EEF1F3':'#2D3238',fg:i===s.layer?'#121417':'#EEF1F3',pick:()=>this.setState({layer:i})}))};
+  }
+}
+</script>
+</body>
+</html>

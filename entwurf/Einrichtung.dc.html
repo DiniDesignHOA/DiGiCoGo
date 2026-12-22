@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Mixe einrichten</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&display=swap">
+<style>
+body{margin:0;background:#121417}
+a{color:#8CCBEE}a:hover{color:#B9E0F5}
+button,select,input{font:inherit;color:inherit;border:0;box-sizing:border-box}
+button{cursor:pointer}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:1px}
+</style>
+</helmet>
+<div style="min-height: 800px; box-sizing: border-box; background: #121417; color: #EEF1F3; font-family: Barlow, sans-serif; font-size: 16px; line-height: 22px; display: flex; flex-wrap: wrap">
+  <div style="flex: 1 1 470px; min-width: 0; box-sizing: border-box; padding: 32px 24px; background: #1B1E22; display: flex; flex-direction: column; gap: 20px">
+    <h1 style="margin: 0; font-size: 28px; line-height: 34px; font-weight: 600">Mixe einrichten</h1>
+    <label style="display: flex; align-items: center; justify-content: space-between; gap: 12px">Vorlage<select style="height: 44px; flex: 1; max-width: 260px; padding: 0 12px; border-radius: 6px; background: #2D3238"><option>Band mit In-Ear</option><option>Band mit Monitorboxen</option><option>Kleine Besetzung</option></select></label>
+    <div style="display: flex; flex-direction: column; gap: 8px">
+      <sc-for list="{{mixes}}" as="m" hint-placeholder-count="6">
+        <div style="display: flex; align-items: center; gap: 8px; padding: 8px; border-radius: 6px; background: {{m.bg}}">
+          <button onClick="{{m.pick}}" aria-pressed="{{m.on}}" aria-label="{{m.aria}}" style="width: 44px; height: 44px; flex: none; border-radius: 6px; background: {{m.color}}; color: #121417; font-weight: 600">{{m.no}}</button>
+          <input value="{{m.name}}" onChange="{{m.rename}}" onFocus="{{m.pick}}" aria-label="Name des Mixes" style="flex: 1; min-width: 0; height: 44px; padding: 0 10px; border-radius: 6px; background: #121417; font-size: 18px; font-weight: 600">
+          <button onClick="{{m.toggle}}" style="width: 106px; height: 44px; padding: 0; flex: none; border-radius: 6px; background: #EEF1F3; color: #121417; font-weight: 600">{{m.type}}</button>
+          <button onClick="{{m.toggleStereo}}" disabled="{{m.fixed}}" aria-label="{{m.stereoAria}}" style="width: 74px; height: 44px; padding: 0; flex: none; border-radius: 6px; font-weight: 600; background: {{m.sBg}}; color: {{m.sFg}}">{{m.stereo}}</button>
+        </div>
+      </sc-for>
+    </div>
+    <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px"><span>{{nameState}}</span><button onClick="{{fromDesk}}" style="height: 44px; padding: 0 16px; flex: none; border-radius: 6px; background: #2D3238; font-weight: 600">Namen vom Pult laden</button></div>
+    <div style="color: #B4BCC4">Namen und Stereo oder Mono kommen aus deiner Pultshow. Bei Mono ist das Panorama gesperrt. Ist der Mix schon am Pult mono, bleibt er es auch hier.</div>
+  </div>
+  <div style="flex: 999 1 560px; min-width: 0; box-sizing: border-box; padding: 32px 24px; display: flex; flex-direction: column; gap: 20px">
+    <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px">
+      <h2 style="margin: 0; font-size: 24px; line-height: 30px; font-weight: 600">{{headline}}</h2>
+      <div style="display: flex; gap: 8px">
+        <button onClick="{{modeShow}}" aria-pressed="{{showing}}" style="height: 44px; padding: 0 16px; border-radius: 6px; font-weight: 600; background: {{showBg}}; color: {{showFg}}">Auswählen</button>
+        <button onClick="{{modeName}}" aria-pressed="{{naming}}" style="height: 44px; padding: 0 16px; border-radius: 6px; font-weight: 600; background: {{nameBg}}; color: {{nameFg}}">Umbenennen</button>
+      </div>
+    </div>
+    <div style="display: flex; flex-wrap: wrap; gap: 8px">
+      <button onClick="{{all}}" style="height: 44px; padding: 0 16px; border-radius: 6px; background: #2D3238; font-weight: 600">Alle</button>
+      <button onClick="{{none}}" style="height: 44px; padding: 0 16px; border-radius: 6px; background: #2D3238; font-weight: 600">Keine</button>
+      <button onClick="{{toAll}}" style="height: 44px; padding: 0 16px; border-radius: 6px; background: #2D3238; font-weight: 600">Auswahl auf alle Mixe übertragen</button>
+    </div>
+    <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px">
+      <sc-for list="{{channels}}" as="c" hint-placeholder-count="28">
+        <div style="height: 52px; min-width: 0">
+          <sc-if value="{{showing}}" hint-placeholder-val="{{ true }}"><button onClick="{{c.toggle}}" aria-pressed="{{c.on}}" style="width: 100%; height: 52px; padding: 0 12px; border-radius: 6px; display: flex; align-items: center; gap: 10px; text-align: left; font-size: 17px; font-weight: 600; background: {{c.bg}}; color: {{c.fg}}"><span style="width: 20px; font-size: 14px; font-weight: 500">{{c.no}}</span><span style="flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{c.name}}</span><span aria-hidden="true">{{c.mark}}</span></button></sc-if>
+          <sc-if value="{{naming}}" hint-placeholder-val="{{ false }}"><label style="display: flex; align-items: center; gap: 8px; height: 52px; padding: 0 8px 0 12px; box-sizing: border-box; border-radius: 6px; background: #23272C"><span style="width: 20px; font-size: 14px">{{c.no}}</span><input value="{{c.name}}" onChange="{{c.rename}}" style="flex: 1; min-width: 0; height: 40px; padding: 0 8px; border-radius: 4px; background: #121417; font-size: 17px; font-weight: 600"></label></sc-if>
+        </div>
+      </sc-for>
+    </div>
+    <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px 28px; margin-top: auto; padding: 14px 16px; border-radius: 6px; background: #1F2327">
+      <span style="font-weight: 600">{{who}} darf:</span>
+      <label style="min-height: 44px; display: flex; align-items: center; gap: 10px"><input type="checkbox" style="width: 24px; height: 24px; accent-color: #6FBDE8">EQ des eigenen Mixes</label>
+      <label style="min-height: 44px; display: flex; align-items: center; gap: 10px">Pegel höchstens<select style="height: 44px; padding: 0 10px; border-radius: 6px; background: #2D3238"><option>+5 dB</option><option>0 dB</option><option>+10 dB</option></select></label>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1180,"height":800}}'>
+const CH=['Kick','Snare','Hi-Hat','Tom 1','Tom 2','Overhead L','Overhead R','Bass','Gitarre L','Gitarre R','Akustik','Keys L','Keys R','Klick','Playback L','Playback R','Solo 1','Solo 2','Solo 3','Solo 4','Chor 1','Chor 2','Talkback','Regie','Atmo L','Atmo R','Hall','Reserve'];
+const MIX=[['Gitarre','#6FBDE8',1,1],['Bass','#86CB97',1,0],['Drums','#E3AC62',1,1],['Keys','#BFA6F0',1,1],['Solisten','#F2909D',0,0],['Bühne','#C5CCD2',0,0]];
+const SETS=[[0,1,7,8,9,10,11,12,13,16,17],[0,1,2,7,8,11,13,16],[0,1,2,3,4,5,6,7,13,14,15],[0,1,7,11,12,13,16,17,18],[11,12,14,15,16,17,18,19,20,21],[14,15,16,17,18,19]];
+class Component extends DCLogic {
+  state={sel:0,naming:false,ch:CH,mix:MIX.map(([name,,ear,st])=>({name,ear:!!ear,st:!!st})),on:SETS};
+  setOn(list){this.setState((s)=>({on:s.on.map((o,i)=>i===s.sel?list:o)}));}
+  renderVals(){
+    const s=this.state,cur=s.on[s.sel],A='#EEF1F3',B='#2D3238',T='#121417';
+    const changed=s.mix.filter((m,i)=>m.name!==MIX[i][0]).length+s.ch.filter((c,i)=>c!==CH[i]).length;
+    return {nameState:changed===0?'Alle Namen wie am Pult':changed===1?'1 Name geändert':changed+' Namen geändert',fromDesk:()=>this.setState({ch:CH,mix:s.mix.map((m,i)=>({...m,name:MIX[i][0]}))}),
+      who:s.mix[s.sel].name,headline:s.mix[s.sel].name+' sieht '+cur.length+' von '+s.ch.length+' Kanälen',
+      showing:!s.naming,naming:s.naming,showBg:s.naming?B:A,showFg:s.naming?A:T,nameBg:s.naming?A:B,nameFg:s.naming?T:A,
+      modeShow:()=>this.setState({naming:false}),modeName:()=>this.setState({naming:true}),
+      all:()=>this.setOn(s.ch.map((_,i)=>i)),none:()=>this.setOn([]),toAll:()=>this.setState({on:s.on.map(()=>cur)}),
+      mixes:s.mix.map((m,i)=>({no:i+1,name:m.name,color:MIX[i][1],on:i===s.sel,bg:i===s.sel?'#3A4149':'#23272C',type:m.ear?'In-Ear':'Monitorbox',stereo:m.st?'Stereo':'Mono',fixed:!MIX[i][3],sBg:MIX[i][3]?A:B,sFg:MIX[i][3]?T:'#B4BCC4',stereoAria:m.name+': '+(m.st?'Stereo':'Mono')+(MIX[i][3]?', umschalten':', vom Pult vorgegeben'),toggleStereo:()=>{if(MIX[i][3])this.setState((p)=>({mix:p.mix.map((x,j)=>j===i?{...x,st:!x.st}:x)}));},aria:'Mix '+m.name+' auswählen',
+        pick:()=>this.setState({sel:i}),rename:(e)=>{const v=e.target.value;this.setState((p)=>({mix:p.mix.map((x,j)=>j===i?{...x,name:v}:x)}));},
+        toggle:()=>this.setState((p)=>({mix:p.mix.map((x,j)=>j===i?{...x,ear:!x.ear}:x)}))})),
+      channels:s.ch.map((name,i)=>{const on=cur.includes(i);return {no:i+1,name,on,mark:on?'✓':'',bg:on?MIX[s.sel][1]:'#23272C',fg:on?T:'#B4BCC4',
+        toggle:()=>this.setOn(on?cur.filter((x)=>x!==i):[...cur,i]),
+        rename:(e)=>{const v=e.target.value;this.setState((p)=>({ch:p.ch.map((x,j)=>j===i?v:x)}));}};})};
+  }
+}
+</script>
+</body>
+</html>

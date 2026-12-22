@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Admin-Seite im Browser</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&display=swap">
+<style>
+body{margin:0;background:#121417}
+a{color:#8CCBEE}a:hover{color:#B9E0F5}
+button,select,input{font:inherit;color:inherit;border:0}
+button{cursor:pointer}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:2px}
+</style>
+</helmet>
+<div style="min-height: 780px; box-sizing: border-box; background: #121417; color: #EEF1F3; font-family: Barlow, sans-serif; font-size: 17px; line-height: 24px; display: flex; flex-wrap: wrap">
+  <div style="flex: 999 1 560px; min-width: 0; box-sizing: border-box; padding: 40px; display: flex; flex-direction: column; gap: 28px">
+    <div style="display: flex; align-items: center; gap: 16px">
+      <span style="width: 18px; height: 18px; border-radius: 50%; background: #86CB97; flex: none"></span>
+      <div style="flex: 1"><h1 style="margin: 0; font-size: 34px; line-height: 40px; font-weight: 600">Webmixer läuft</h1><div style="color: #B4BCC4">Pult verbunden, 7 Geräte mischen gerade</div></div>
+    </div>
+      <div>
+      <h2 style="margin: 0 0 10px; font-size: 20px; line-height: 26px; font-weight: 600">Mischpult</h2>
+      <div style="display: flex; flex-direction: column; gap: 2px; border-radius: 6px; overflow: hidden">
+        <label style="min-height: 64px; padding: 8px 20px; box-sizing: border-box; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; background: #1F2327">Adresse des Pults<input value="10.0.0.2" style="height: 44px; width: 180px; box-sizing: border-box; padding: 0 12px; border-radius: 6px; background: #2D3238"></label>
+        <label style="min-height: 64px; padding: 8px 20px; box-sizing: border-box; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; background: #1F2327">Empfangsport des Pults<input value="9000" style="height: 44px; width: 180px; box-sizing: border-box; padding: 0 12px; border-radius: 6px; background: #2D3238"></label>
+      </div>
+      </div>
+      <div>
+      <h2 style="margin: 0 0 10px; font-size: 20px; line-height: 26px; font-weight: 600">Webmixer</h2>
+      <div style="display: flex; flex-direction: column; gap: 2px; border-radius: 6px; overflow: hidden">
+        <label style="min-height: 64px; padding: 8px 20px; box-sizing: border-box; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; background: #1F2327">Webserver-Port<input value="80" style="height: 44px; width: 180px; box-sizing: border-box; padding: 0 12px; border-radius: 6px; background: #2D3238"></label>
+        <label style="min-height: 64px; padding: 8px 20px; box-sizing: border-box; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; background: #1F2327">OSC-Empfangsport<input value="8000" style="height: 44px; width: 180px; box-sizing: border-box; padding: 0 12px; border-radius: 6px; background: #2D3238"></label>
+      </div>
+      </div>
+    <div style="display: flex; flex-wrap: wrap; gap: 8px; margin-top: auto">
+      <a href="Main.dc.html" style="min-height: 52px; box-sizing: border-box; padding: 14px 28px; border-radius: 6px; background: #6FBDE8; color: #121417; font-weight: 600; text-decoration: none">Mixer öffnen</a>
+      <a href="Einrichtung.dc.html" style="min-height: 52px; box-sizing: border-box; padding: 14px 24px; border-radius: 6px; background: #2D3238; color: #EEF1F3; font-weight: 600; text-decoration: none">Mixe einrichten</a>
+      <button style="min-height: 52px; padding: 0 24px; border-radius: 6px; background: #2D3238; font-weight: 600">Externe Geräte</button>
+      <button style="min-height: 52px; padding: 0 24px; border-radius: 6px; background: #2D3238; font-weight: 600">Presets</button>
+    </div>
+  </div>
+  <div style="flex: 1 1 400px; min-width: 0; box-sizing: border-box; padding: 40px; background: #1B1E22; display: flex; flex-direction: column; gap: 20px">
+    <div>
+      <h2 style="margin: 0; font-size: 18px; line-height: 24px; font-weight: 500; color: #B4BCC4">Adresse für die Musiker</h2>
+      <div style="font-size: 44px; line-height: 54px; font-weight: 600; font-variant-numeric: tabular-nums">10.0.0.20</div>
+      <div style="color: #B4BCC4">Im Browser eingeben und den eigenen Mix antippen.</div>
+    </div>
+    <div style="display: flex; flex-direction: column; gap: 6px">
+      <sc-for list="{{auxes}}" as="a" hint-placeholder-count="6">
+<div style="min-height: 52px; padding: 0 16px; border-radius: 6px; display: flex; align-items: center; gap: 12px; background: #23272C"><span style="width: 14px; height: 14px; border-radius: 3px; background: {{a.dot}}"></span><span style="flex: 1; font-weight: 600">{{a.name}}</span><span style="color: #B4BCC4">{{a.info}}</span></div>
+      </sc-for>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1180,"height":780}}'>
+const AUX=[['Gitarre','#6FBDE8','1 Gerät'],['Bass','#86CB97','1 Gerät'],['Drums','#E3AC62','1 Gerät'],['Keys','#BFA6F0','1 Gerät'],['Solisten','#F2909D','3 Geräte'],['Bühne','#C5CCD2','frei']];
+class Component extends DCLogic {
+  renderVals(){return {auxes:AUX.map(([name,dot,info])=>({name,dot,info}))};}
+}
+</script>
+</body>
+</html>

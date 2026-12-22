@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Musiker am Handy</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Semi+Condensed:wght@600&display=swap">
+<style>
+body{margin:0;background:#121417}
+a{color:#8CCBEE}a:hover{color:#B9E0F5}
+button{font:inherit;color:inherit;border:0;cursor:pointer}
+button:focus-visible{outline:3px solid #fff;outline-offset:-3px}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; box-sizing: border-box; background: #121417; color: #EEF1F3; font-family: Barlow, sans-serif; display: flex; flex-direction: column; overflow: hidden; user-select: none">
+  <sc-if value="{{picking}}" hint-placeholder-val="{{ true }}">
+    <div style="flex: 1; padding: 40px 16px 24px; display: flex; flex-direction: column; gap: 10px">
+      <h1 style="margin: 0 0 14px; font-size: 32px; line-height: 38px; font-weight: 600">Welcher Mix ist deiner?</h1>
+      <sc-for list="{{mixes}}" as="m" hint-placeholder-count="6">
+        <button onClick="{{m.pick}}" style="min-height: 84px; padding: 0 18px; border-radius: 6px; background: {{m.color}}; color: #121417; display: flex; align-items: center; justify-content: space-between; text-align: left"><span style="font-size: 24px; font-weight: 600">{{m.name}}</span><span style="font-size: 16px; text-align: right">{{m.info}}</span></button>
+      </sc-for>
+    </div>
+  </sc-if>
+  <sc-if value="{{mixing}}" hint-placeholder-val="{{ false }}">
+  <div style="padding: 20px 16px 16px; background: {{mixColor}}; color: #121417; display: flex; align-items: center; justify-content: space-between; gap: 8px">
+    <h1 style="margin: 0; flex: 1; font-size: 28px; line-height: 48px; font-weight: 600">{{mixName}}</h1>
+    <button onClick="{{change}}" style="height: 48px; padding: 0 14px; border-radius: 6px; background: transparent; box-shadow: inset 0 0 0 2px #121417; font-size: 16px; font-weight: 600">Mix wechseln</button>
+    <button onClick="{{toggleLock}}" aria-pressed="{{locked}}" style="height: 48px; padding: 0 14px; border-radius: 6px; background: #121417; color: #EEF1F3; font-size: 16px; font-weight: 600">{{lockLabel}}</button>
+  </div>
+  <sc-if value="{{ear}}" hint-placeholder-val="{{ true }}">
+  <div style="padding: 12px 16px 0; display: flex; gap: 8px; font-size: 16px; font-weight: 600">
+    <button onClick="{{showFaders}}" aria-pressed="{{faders}}" style="flex: 1; height: 44px; border-radius: 6px; background: {{fBg}}; color: {{fFg}}">Fader</button>
+    <button onClick="{{showStage}}" aria-pressed="{{stage}}" style="flex: 1; height: 44px; border-radius: 6px; background: {{sBg}}; color: {{sFg}}">Bühne</button>
+  </div>
+  </sc-if>
+  <sc-if value="{{faders}}" hint-placeholder-val="{{ true }}">
+  <div style="flex: 1; min-height: 0; padding: 12px 16px; display: flex; flex-direction: column; gap: 8px; opacity: {{dim}}">
+    <sc-for list="{{rows}}" as="r" hint-placeholder-count="9">
+      <div onPointerDown="{{r.down}}" onPointerMove="{{r.move}}" onPointerUp="{{r.up}}" onPointerCancel="{{r.up}}" style="flex: 1; position: relative; border-radius: 6px; background: #23272C; box-shadow: {{r.ring}}; touch-action: none; cursor: grab">
+        <div style="height: 31px; padding: 0 14px; display: flex; align-items: center; justify-content: space-between; font-size: 18px; font-weight: 600"><span>{{r.name}}</span><span style="flex: 1; padding-right: 14px; text-align: right; font-size: 14px; font-weight: 500; color: #B4BCC4">{{r.side}}</span><span style="min-width: 74px; text-align: right; font-variant-numeric: tabular-nums">{{r.db}}</span></div>
+        <div style="position: absolute; left: 14px; right: 14px; top: 31px; bottom: 6px">
+          <div style="position: absolute; inset: 7px 0; border-radius: 3px; background: #0B0C0E"></div>
+          <div style="position: absolute; left: 0; top: 7px; bottom: 7px; width: {{r.pos}}; border-radius: 3px; background: #6FBDE8"></div>
+          <div style="position: absolute; left: 63.1%; top: 0; bottom: 0; width: 2px; background: #C5CCD2"></div>
+          <button onKeyDown="{{r.key}}" aria-label="{{r.aria}}" style="position: absolute; top: 0; bottom: 0; left: {{r.pos}}; margin-left: -14px; width: 28px; padding: 0; border-radius: 4px; background: #EEF1F3"></button>
+        </div>
+      </div>
+    </sc-for>
+  </div>
+  <div style="padding: 0 16px 12px; display: flex; align-items: center; gap: 8px; opacity: {{dim}}">
+    <div style="width: 104px; font-size: 16px; line-height: 20px"><div style="font-weight: 600">{{selName}}</div><div style="font-size: 14px; color: #B4BCC4">{{panText}}</div></div>
+    <sc-for list="{{panBtns}}" as="b" hint-placeholder-count="3"><button onClick="{{b.go}}" disabled="{{panLocked}}" aria-label="{{b.aria}}" style="flex: 1; height: 44px; border-radius: 6px; font-size: 16px; font-weight: 600; background: {{b.bg}}; color: {{b.fg}}">{{b.label}}</button></sc-for>
+  </div>
+  </sc-if>
+  <sc-if value="{{stage}}" hint-placeholder-val="{{ false }}">
+  <div style="position: relative; width: 358px; height: 470px; flex: none; margin: 12px 16px 0; border-radius: 6px; background: #1B1E22; opacity: {{dim}}">
+    <div style="position: absolute; left: 0; right: 0; top: 0; height: 30px; border-radius: 6px 6px 0 0; background: #2A2224; color: #F2B3BB; font-size: 14px; display: flex; align-items: center; justify-content: center">Aus</div>
+    <div style="position: absolute; left: 0; right: 0; top: 187px; height: 1px; background: #343A41"></div>
+    <div style="position: absolute; left: 0; right: 0; top: 296px; height: 2px; background: #59626B"></div>
+    <div style="position: absolute; left: 10px; top: 301px; font-size: 13px; color: #B4BCC4">0 dB</div>
+    <div style="position: absolute; left: 179px; top: 30px; height: 370px; width: 1px; background: #343A41"></div>
+    <div style="position: absolute; left: 10px; bottom: 12px; font-size: 15px; color: #B4BCC4">{{leftText}}</div>
+    <div style="position: absolute; right: 10px; bottom: 12px; font-size: 15px; color: #B4BCC4">{{rightText}}</div>
+    <div style="position: absolute; left: 143px; bottom: 12px; width: 72px; height: 56px; border-radius: 36px 36px 6px 6px; background: {{mixColor}}; color: #121417; display: flex; align-items: center; justify-content: center; font-size: 18px; font-weight: 600">Du</div>
+    <sc-for list="{{items}}" as="c" hint-placeholder-count="8">
+      <button onPointerDown="{{c.down}}" onPointerMove="{{c.move}}" onPointerUp="{{c.up}}" onPointerCancel="{{c.up}}" onKeyDown="{{c.key}}" aria-label="{{c.aria}}" style="position: absolute; left: {{c.x}}; top: {{c.y}}; width: 76px; height: 48px; margin: -24px 0 0 -38px; padding: 0; border-radius: 6px; background: {{c.color}}; color: #121417; font-family: 'Barlow Semi Condensed', sans-serif; font-size: 16px; font-weight: 600; touch-action: none; cursor: grab; box-shadow: {{c.ring}}">{{c.name}}</button>
+    </sc-for>
+  </div>
+  <div style="flex: 1; padding: 10px 16px; display: flex; flex-direction: column; justify-content: center; gap: 10px; opacity: {{dim}}">
+    <div style="display: flex; align-items: center; gap: 8px">
+      <div style="flex: 1"><div style="font-size: 20px; line-height: 26px; font-weight: 600">{{selName}}</div><div style="font-size: 16px; line-height: 20px; color: #B4BCC4; font-variant-numeric: tabular-nums">{{selInfo}}</div></div>
+      <button onClick="{{quieter}}" aria-label="Leiser" style="width: 60px; height: 46px; border-radius: 6px; background: #2D3238; font-size: 26px; font-weight: 600">−</button>
+      <button onClick="{{louder}}" aria-label="Lauter" style="width: 60px; height: 46px; border-radius: 6px; background: #2D3238; font-size: 26px; font-weight: 600">+</button>
+    </div>
+    <div style="display: flex; gap: 8px"><sc-for list="{{panBtns}}" as="b" hint-placeholder-count="3"><button onClick="{{b.go}}" disabled="{{panLocked}}" aria-label="{{b.aria}}" style="flex: 1; height: 44px; border-radius: 6px; font-size: 16px; font-weight: 600; background: {{b.bg}}; color: {{b.fg}}">{{b.label}}</button></sc-for></div>
+  </div>
+  </sc-if>
+  <div style="padding: 12px 16px 24px; display: flex; gap: 8px; background: #1B1E22">
+    <sc-for list="{{tabs}}" as="t" hint-placeholder-count="3">
+      <button onClick="{{t.pick}}" aria-pressed="{{t.on}}" style="flex: 1; height: 48px; border-radius: 6px; font-size: 16px; font-weight: 600; background: {{t.bg}}; color: {{t.fg}}">{{t.name}}</button>
+    </sc-for>
+  </div>
+  </sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+const D='#E3AC62',G='#6FBDE8',K='#BFA6F0',V='#F2909D',P='#86CB97';
+const toPos=(db)=>db<=-90?0:Math.pow(100,(db+90)/100)/100;
+const toDb=(p)=>p<=0.06?-150:Math.log(p*100)/Math.log(100)*100-90;
+const SPOT=[[.5,0],[.66,-4],[.15,-15],[.85,-15],[.5,-26],[.05,-8],[.95,-8],[.5,-15]];
+const SETS=[['Band',[['Gitarre',G],['Akustik',G],['Kick',D],['Snare',D],['Overhead',D],['Bass',G],['Keys',K],['Klick',P]]],
+ ['Gesang',[['Solo 1',V],['Solo 2',V],['Solo 3',V],['Solo 4',V],['Solo 5',V],['Solo 6',V],['Chor 1',V],['Chor 2',V]]],
+ ['Zuspieler',[['Playback',P],['Klick 2',P],['Atmo',P],['Effekte',P],['Video',P],['Talkback',K],['Regie',K],['Hall',G]]]];
+const MIX=[['Gitarre',G,1,1,''],['Bass',P,1,0,''],['Drums',D,1,1,'wird benutzt'],['Keys',K,1,1,''],['Solisten',V,0,0,'wird benutzt'],['Bühne','#C5CCD2',0,0,'']];
+class Component extends DCLogic {
+  state={mix:null,view:'fader',set:0,sel:0,locked:false,all:MIX.map((m,k)=>SETS.map(()=>SPOT.map(([pan,db],i)=>({pan:m[3]?pan:.5,p:toPos(db-(k*(i+2))%7)}))))};
+  drag=null;
+  put(i,pan,p){const c=(n)=>Math.max(0,Math.min(1,n));this.setState((s)=>({all:s.all.map((v,k)=>k===s.mix?v.map((g,a)=>a===s.set?g.map((o,j)=>j===i?{pan:MIX[k][3]?c(pan):o.pan,p:c(p)}:o):g):v)}));}
+  renderVals(){
+    const s=this.state,A='#EEF1F3',B='#2D3238',T='#121417',mk=s.mix??0,mix=MIX[mk],stereo=!!mix[3],vals=s.all[mk][s.set],names=SETS[s.set][1],stage=s.view==='stage'&&!!mix[2];
+    const db=(p)=>{const n=toDb(p);return n<=-90?'Aus':(n>0.04?'+':'')+(Math.abs(n)<0.05?'0,0':n.toFixed(1).replace('.',',').replace('-','−'))+' dB';};
+    const side=(x)=>{const n=Math.round((x-.5)*200);return n===0?'Mitte':(n<0?'Links ':'Rechts ')+Math.abs(n)+' %';};
+    const step=(d)=>{const o=vals[s.sel];if(s.locked)return;const now=toDb(o.p);this.put(s.sel,o.pan,toPos(Math.min(10,(now<-40?-40:now)+d)));};
+    const grab=(e,i,w)=>{if(this.state.locked)return;e.currentTarget.setPointerCapture(e.pointerId);this.drag={i,x:e.clientX,y:e.clientY,w,...vals[i]};this.setState({sel:i});};
+    const up=()=>{this.drag=null;};
+    const cur=vals[s.sel];
+    const isAt=(x)=>stereo&&Math.abs(cur.pan-x)<.005,off=!stereo||s.locked;
+    return {picking:s.mix===null,mixing:s.mix!==null,ear:!!mix[2],mixName:mix[0],mixColor:mix[1],change:()=>this.setState({mix:null}),
+      mixes:MIX.map(([name,color,ear,st,used],k)=>({name,color,info:used||(ear?'In-Ear':'Monitorbox'),pick:()=>this.setState({mix:k,sel:0,view:'fader',locked:false})})),
+      panLocked:off,panText:stereo?side(cur.pan):'Mono',leftText:stereo?'Links':'Mono',rightText:stereo?'Rechts':'',
+      panBtns:[['100 % L',0,'Ganz nach links'],['Mitte',.5,'Zur Mitte'],['100 % R',1,'Ganz nach rechts']].map(([label,x,aria])=>({label,aria,bg:isAt(x)?A:stereo?B:'#1B1E22',fg:isAt(x)?T:stereo?A:'#7F8891',go:()=>{if(!off)this.put(s.sel,x,cur.p);}})),
+      faders:!stage,stage,locked:s.locked,dim:s.locked?0.4:1,lockLabel:s.locked?'Entsperren':'Sperren',toggleLock:()=>this.setState({locked:!s.locked}),
+      fBg:stage?B:A,fFg:stage?A:T,sBg:stage?A:B,sFg:stage?T:A,showFaders:()=>this.setState({view:'fader'}),showStage:()=>this.setState({view:'stage'}),
+      selName:names[s.sel][0],selInfo:db(cur.p)+(stereo?', '+side(cur.pan):', Panorama gesperrt'),louder:()=>step(1),quieter:()=>step(-1),
+      rows:names.map(([name],i)=>{const o=vals[i];return {name,db:db(o.p),side:stereo?side(o.pan):'',ring:i===s.sel?'inset 0 0 0 2px #EEF1F3':'none',pos:o.p*100+'%',aria:name+', '+db(o.p)+'. Pfeiltasten ändern den Pegel',up,
+        down:(e)=>grab(e,i,e.currentTarget.offsetWidth-28),
+        move:(e)=>{const d=this.drag;if(d&&d.i===i)this.put(i,o.pan,d.p+(e.clientX-d.x)/d.w);},
+        key:(e)=>{const d={ArrowRight:1,ArrowUp:1,ArrowLeft:-1,ArrowDown:-1}[e.key];if(d&&!s.locked){e.preventDefault();this.put(i,o.pan,o.p+d*0.012);}}};}),
+      items:names.map(([name,color],i)=>{const o=vals[i];return {name,color,x:(40+(stereo?o.pan:SPOT[i][0])*278)+'px',y:Math.max(15,o.p*470)+'px',ring:i===s.sel?'0 0 0 3px #FFFFFF':'0 3px 8px rgba(0,0,0,.5)',aria:name+', '+db(o.p)+', '+side(o.pan)+'. Pfeiltasten verschieben',up,
+        down:(e)=>grab(e,i,278),
+        move:(e)=>{const d=this.drag;if(d&&d.i===i)this.put(i,d.pan+(e.clientX-d.x)/278,d.p+(e.clientY-d.y)/470);},
+        key:(e)=>{const m={ArrowLeft:[-.02,0],ArrowRight:[.02,0],ArrowUp:[0,-.012],ArrowDown:[0,.012]}[e.key];if(m&&!s.locked){e.preventDefault();this.setState({sel:i});this.put(i,o.pan+m[0],o.p+m[1]);}}};}),
+      tabs:SETS.map(([name],i)=>({name,on:i===s.set,bg:i===s.set?A:B,fg:i===s.set?T:A,pick:()=>this.setState({set:i,sel:0})}))};
+  }
+}
+</script>
+</body>
+</html>
