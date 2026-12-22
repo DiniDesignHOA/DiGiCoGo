@@ -338,23 +338,13 @@ function tapSlider(e)
 }
 
 /**
- * Reset a channel to its default value.
- - Pan sliders will be set to 0.5
- - Volume sliders will be set to 0
+ * Move a pan slider back to the centre.
+ * Levels have no reset, because an accidental double tap would mute the channel.
  * @param {Event} e - The Tap or Click Event
  */
 function resetSlider(e)
 {
-	if(e.target.classList.contains("volumeInput"))
-	{
-		e.target.value = 0;
-	}
-
-	if(e.target.classList.contains("panInput"))
-	{
-		e.target.value = 0.5;
-	}
-
+	e.target.value = 0.5;
 	e.target.dispatchEvent(new Event("input"));
 }
 
@@ -421,12 +411,16 @@ function buildChannels(channels)
 	for(let slider of document.querySelectorAll(".volumeInput, .panInput"))
 	{
 		slider.addEventListener("input", sliderChange);
-		slider.addEventListener('touchstart', tapSlider);
-		slider.addEventListener('dblclick', resetSlider);
 	}
 
 	channelInputs = [...document.getElementsByClassName("volumeInput")];
 	panInputs = [...document.getElementsByClassName("panInput")];
+
+	for(let slider of panInputs)
+	{
+		slider.addEventListener('touchstart', tapSlider);
+		slider.addEventListener('dblclick', resetSlider);
+	}
 }
 
 /**

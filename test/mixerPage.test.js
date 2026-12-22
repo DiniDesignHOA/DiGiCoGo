@@ -46,3 +46,20 @@ test("the page explains when no mix is released, and forgets a mix that was take
 	assert.equal(page.stored.aux, undefined);
 	page.receive({ address: levelAddress(1, 5), args: [0] });
 });
+
+test("tapping a level twice changes nothing", () =>
+{
+	const page = openMixer();
+	page.receive(CONFIG);
+	page.selectMix(5);
+	page.receive({ address: levelAddress(1, 5), args: [0] });
+	const slider = page.slider("level", 1);
+	const before = slider.value;
+	page.sent.length = 0;
+
+	slider.dispatchEvent({ type: "touchstart" });
+	slider.dispatchEvent({ type: "touchstart" });
+	slider.dispatchEvent({ type: "dblclick" });
+	assert.deepEqual(page.sent, []);
+	assert.equal(slider.value, before);
+});
