@@ -212,6 +212,7 @@ function startServer()
 		logger.error("Web server error: " + (err && err.stack ? err.stack : err));
 	});
 	server.listen(config.server.port);
+	startWebSocketServer();
 
 	// Protects the admin area. Unauthenticated by default (matches the trusted-LAN
 	// deployment model); set ADMIN_USER/ADMIN_PASSWORD to require Basic Auth instead.
@@ -742,23 +743,72 @@ function loadConfig()
 	};
 }
 
+let fetchTimeout = null;
+
 /**
  * Callback to request values from the desk. Will keep trying until values have loaded.
+ * It asks for the first value that is still missing, so a lost message only causes a delay.
  * @returns null
  */
 function fetchValues()
 {
+	clearTimeout(fetchTimeout);
 	if(loaded)
 	{
 		return;
 	}
 
-	const osc = {address: "/Console/Channels/?", args: []};
-	udpPort.send(osc, config.desk.ip, config.desk.port);
+	logger.debug("Requesting values from Mixing Desk");
+	loadNextRequiredParameter();
 
-	logger.debug("Requesting channels from Mixing Desk");
+	fetchTimeout = setTimeout(fetchValues, 3000);
+}
 
-	setTimeout(fetchValues, 3000);
+/**
+ * Forget everything we know about the desk, disconnect all browsers and load again.
+ * Nothing is written to the desk.
+ */
+function reloadFromDesk()
+{
+	loaded = false;
+	cache.clear();
+	clearInterval(cachePrimeInterval);
+	currentSnapshot = -1;
+	currentSnapshotName = "";
+	closeAllWebsocketConnections();
+	fetchValues();
+}
+
+const DESK_CHECK_AFTER = 2000;
+const DESK_LOST_AFTER = 8000;
+
+/**
+ * When the last message from the desk arrived
+ * @type {number}
+ */
+let lastDeskMessage = 0;
+
+/**
+ * Notice when the desk stops answering. An idle desk sends nothing, so ask it for a
+ * value we already know.
+ */
+function checkDesk()
+{
+	if(!loaded)
+	{
+		return;
+	}
+
+	const silence = Date.now() - lastDeskMessage;
+	if(silence > DESK_LOST_AFTER)
+	{
+		logger.warn("The mixing desk is not responding. Webmixer is locked until it answers again.");
+		reloadFromDesk();
+	}
+	else if(silence > DESK_CHECK_AFTER)
+	{
+		udpPort.send({address: "/Console/Aux_Outputs/modes/?", args: []}, config.desk.ip, config.desk.port);
+	}
 }
 
 /**
@@ -792,14 +842,12 @@ function startOSC()
 	udpPort.on("message", function(oscMsg, timeTag, info)
 	{
 		logger.debug("Message received over UDP: " + JSON.stringify(oscMsg));
+		lastDeskMessage = Date.now();
 
 		//session has changed. Reload
 		if(oscMsg.address == "/Console/Session/!")
 		{
-			cache.clear();
-			loaded = false;
-			closeAllWebsocketConnections();
-			fetchValues();
+			reloadFromDesk();
 			return;
 		}
 
@@ -1045,8 +1093,6 @@ function loadNextRequiredParameter()
 
 	loaded = true;
 	logger.info("Loaded values from mixing desk.");
-
-	startWebSocketServer();
 	logger.info("Webmixer ready to use.");
 }
 
@@ -1143,3 +1189,4 @@ function processPlugins(oscMsg)
 
 startServer();
 startOSC();
+setInterval(checkDesk, 1000);
