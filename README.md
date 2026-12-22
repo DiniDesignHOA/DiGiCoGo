@@ -100,7 +100,7 @@ While the mock desk runs, type a command into its shell and press Enter:
 `npm test` starts its own mock desks and webmixers on free ports. It never touches
 your `config` folder or a running webmixer.
 
-With no flags it reads the port numbers from `config.json` when present.
+With no flags it reads the port numbers from `config/global.json` when present.
 
 ## Basic Setup Instructions For Docker
 

@@ -12,7 +12,7 @@
  * what the web mixer is doing to the desk.
  *
  * Usage:
- *   node tools/mock-desk.js                 # uses ./config.json (or defaults)
+ *   node tools/mock-desk.js                 # uses ./config/global.json (or defaults)
  *   node tools/mock-desk.js --channels 32 --auxes 8
  *   node tools/mock-desk.js --port 9000 --reply-port 8000 --host 127.0.0.1
  *   node tools/mock-desk.js --live          # also push periodic snapshot changes
@@ -62,11 +62,11 @@ function parseArgs(argv)
 const args = parseArgs(process.argv.slice(2));
 
 /**
- * Read ports from ./config.json when it exists so the mock lines up with whatever
+ * Read ports from ./config/global.json when it exists so the mock lines up with whatever
  * webmixer is configured to use. CLI flags win over the file.
  */
 let fileConfig = {};
-const configPath = path.join(process.cwd(), "config.json");
+const configPath = path.join(process.cwd(), "config", "global.json");
 if(fs.existsSync(configPath))
 {
 	try
