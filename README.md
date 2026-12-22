@@ -83,8 +83,22 @@ Options:
 ```bash
 node tools/mock-desk.js --channels 32 --auxes 8   # bigger desk
 node tools/mock-desk.js --live                     # also push periodic snapshot changes
+node tools/mock-desk.js --stereo 1,3,5             # these auxes are stereo, all others mono ("none" = all mono)
 node tools/mock-desk.js --port 9000 --reply-port 8000 --host 127.0.0.1
 ```
+
+While the mock desk runs, type a command into its shell and press Enter:
+
+| Command | Effect |
+|---|---|
+| `session [channels] [auxes]` | load another session with new names and default values |
+| `offline [seconds]` / `online` | stop answering, and answer again |
+| `stereo 1,3,5` or `stereo none` | set the stereo auxes, visible after the next load |
+| `set <address> <value>` | change a send level, pan or name on the desk |
+| `snapshot <index>` | recall a snapshot |
+
+`npm test` starts its own mock desks and webmixers on free ports. It never touches
+your `config` folder or a running webmixer.
 
 With no flags it reads the port numbers from `config.json` when present.
 

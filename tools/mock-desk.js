@@ -16,6 +16,11 @@
  *   node tools/mock-desk.js --channels 32 --auxes 8
  *   node tools/mock-desk.js --port 9000 --reply-port 8000 --host 127.0.0.1
  *   node tools/mock-desk.js --live          # also push periodic snapshot changes
+ *   node tools/mock-desk.js --stereo 1,3,5  # these auxes are stereo, all others mono
+ *   node tools/mock-desk.js --stereo none   # all auxes are mono
+ *
+ * While it runs, type a command and press Enter (type "help" for the list) to change
+ * the session, take the desk offline or move a value on the desk.
  *
  * Point webmixer at it by setting the desk IP to this machine (127.0.0.1 when both
  * run on the same box) in the admin area.
@@ -23,6 +28,7 @@
 
 const fs = require("fs");
 const path = require("path");
+const readline = require("readline");
 const osc = require("osc");
 
 /**
@@ -91,19 +97,63 @@ const AUX_NAMES = [
 ];
 
 /**
+ * Parse a list of stereo auxes such as "1,3,5" or "none".
+ * @returns {number[]|null} null when the list is not valid
+ */
+function parseStereoList(text)
+{
+	if(text === "none")
+	{
+		return [];
+	}
+	return /^\d+(,\d+)*$/.test(text) ? text.split(",").map(Number) : null;
+}
+
+/**
+ * Build the aux modes: 1 = mono, 2 = stereo.
+ * Without a list, mono and stereo are mixed so both code paths get exercised.
+ */
+function buildAuxModes(count, stereoAuxes)
+{
+	return Array.from({ length: count }, (_, i) =>
+		(stereoAuxes ? stereoAuxes.includes(i + 1) : i % 3 === 2) ? 2 : 1);
+}
+
+let stereoAuxes = null;
+if(args.stereo !== undefined)
+{
+	stereoAuxes = parseStereoList(String(args.stereo));
+	if(stereoAuxes === null)
+	{
+		console.error('--stereo needs a list of aux numbers such as 1,3,5 or "none".');
+		process.exit(1);
+	}
+}
+
+/**
  * Build the mock desk state.
  */
 const state = {
 	channelCount: CHANNEL_COUNT,
-	// alternate mono (1) / stereo (2) auxes so both code paths get exercised
-	auxModes: Array.from({ length: AUX_COUNT }, (_, i) => (i % 3 === 2 ? 2 : 1)),
-	channelName: (n) => CHANNEL_NAMES[(n - 1) % CHANNEL_NAMES.length] || `Channel ${n}`,
-	auxName: (n) => AUX_NAMES[(n - 1) % AUX_NAMES.length] || `Aux ${n}`,
+	auxModes: buildAuxModes(AUX_COUNT, stereoAuxes),
+	// names from the second session on carry a suffix, so stale names are easy to spot
+	session: 1,
+	channelName: (n) => CHANNEL_NAMES[(n - 1) % CHANNEL_NAMES.length] + sessionSuffix(),
+	auxName: (n) => AUX_NAMES[(n - 1) % AUX_NAMES.length] + sessionSuffix(),
+	// names changed on the desk, keyed by OSC address
+	names: new Map(),
+	// while offline the desk neither answers nor accepts anything
+	offline: false,
 	snapshotIndex: 1,
 	snapshotNames: ["Default", "Walk In", "Band 1", "Support", "Headliner", "Walk Out"],
 	// live send level (dB) / pan (0..1) values, keyed by OSC address, lazily defaulted
 	sends: new Map()
 };
+
+function sessionSuffix()
+{
+	return state.session > 1 ? ` S${state.session}` : "";
+}
 
 /**
  * Default send level / pan for a channel->aux pair before anything has moved it.
@@ -126,6 +176,10 @@ let replyTo = null; // { address, port } of the webmixer server, learned from it
  */
 function reply(address, oscArgs)
 {
+	if(state.offline)
+	{
+		return;
+	}
 	const target = replyTo || { address: "127.0.0.1", port: REPLY_PORT };
 	udpPort.send({ address: address, args: oscArgs }, target.address, target.port);
 	console.log(`  -> ${address} ${JSON.stringify(oscArgs)}`);
@@ -137,7 +191,8 @@ udpPort.on("ready", function()
 	console.log(`Replies go to the webmixer OSC port ${REPLY_PORT} (learned from incoming packets).`);
 	console.log(`${state.channelCount} channels, ${state.auxModes.length} auxes ` +
 		`(${state.auxModes.filter(m => m === 2).length} stereo).`);
-	console.log("Set the desk IP in the webmixer admin area to this machine, then reload.\n");
+	console.log("Set the desk IP in the webmixer admin area to this machine, then reload.");
+	console.log('Type "help" for commands (session change, offline, ...).\n');
 });
 
 udpPort.on("error", function(err)
@@ -147,6 +202,11 @@ udpPort.on("error", function(err)
 
 udpPort.on("message", function(oscMsg, timeTag, info)
 {
+	if(state.offline)
+	{
+		return;
+	}
+
 	replyTo = { address: info.address, port: info.port };
 
 	const address = oscMsg.address;
@@ -170,12 +230,12 @@ udpPort.on("message", function(oscMsg, timeTag, info)
 
 		if((m = q.match(/^\/Aux_Outputs\/(\d+)\/Buss_Trim\/name$/)))
 		{
-			return reply(`/Aux_Outputs/${m[1]}/Buss_Trim/name`, [state.auxName(parseInt(m[1], 10))]);
+			return reply(`/Aux_Outputs/${m[1]}/Buss_Trim/name`, [state.names.get(q) ?? state.auxName(parseInt(m[1], 10))]);
 		}
 
 		if((m = q.match(/^\/Input_Channels\/(\d+)\/Channel_Input\/name$/)))
 		{
-			return reply(`/Input_Channels/${m[1]}/Channel_Input/name`, [state.channelName(parseInt(m[1], 10))]);
+			return reply(`/Input_Channels/${m[1]}/Channel_Input/name`, [state.names.get(q) ?? state.channelName(parseInt(m[1], 10))]);
 		}
 
 		if(q === "/Snapshots/Current_Snapshot")
@@ -217,6 +277,109 @@ udpPort.on("message", function(oscMsg, timeTag, info)
 });
 
 udpPort.open();
+
+const HELP = `Commands:
+  session [channels] [auxes]   load another session (new names, default values)
+  offline [seconds]            stop answering, optionally only for some seconds
+  online                       answer again
+  stereo 1,3,5 | none          set the stereo auxes. Nothing is sent, webmixer sees it on the next load
+  set <address> <value>        change a send level, pan or name on the desk
+  snapshot <index>             recall a snapshot (-1 = none)`;
+
+let onlineTimer = null;
+
+/**
+ * Take the desk offline or bring it back.
+ */
+function setOffline(offline)
+{
+	clearTimeout(onlineTimer);
+	state.offline = offline;
+	console.log(`[desk] ${offline ? "offline" : "online"}`);
+}
+
+/**
+ * Run a command typed into the terminal.
+ * @returns {boolean} false when the command is not valid
+ */
+function runCommand(line)
+{
+	const [command, ...params] = line.trim().split(/\s+/);
+	const isCount = (text) => /^[1-9]\d*$/.test(text);
+
+	if(command === "session" && params.length <= 2 && params.every(isCount))
+	{
+		state.session++;
+		state.channelCount = parseInt(params[0] ?? state.channelCount, 10);
+		state.auxModes = buildAuxModes(parseInt(params[1] ?? state.auxModes.length, 10), stereoAuxes);
+		state.sends.clear();
+		state.names.clear();
+		console.log(`[desk] session ${state.session}`);
+		reply("/Console/Session/!", []);
+		return true;
+	}
+
+	if(command === "offline" && (params.length === 0 || (params.length === 1 && Number(params[0]) > 0)))
+	{
+		setOffline(true);
+		if(params.length)
+		{
+			onlineTimer = setTimeout(() => setOffline(false), Number(params[0]) * 1000);
+		}
+		return true;
+	}
+
+	if(command === "online" && params.length === 0)
+	{
+		setOffline(false);
+		return true;
+	}
+
+	if(command === "stereo" && params.length === 1 && parseStereoList(params[0]))
+	{
+		stereoAuxes = parseStereoList(params[0]);
+		state.auxModes = buildAuxModes(state.auxModes.length, stereoAuxes);
+		console.log(`[desk] aux modes ${JSON.stringify(state.auxModes)}`);
+		return true;
+	}
+
+	if(command === "set" && params.length >= 2)
+	{
+		const address = params[0];
+		const text = params.slice(1).join(" ");
+		if(/^\/Input_Channels\/\d+\/Aux_Send\/\d+\/send_(level|pan)$/.test(address) && Number.isFinite(Number(text)))
+		{
+			state.sends.set(address, Number(text));
+			reply(address, [Number(text)]);
+			return true;
+		}
+		if(/^\/(Input_Channels\/\d+\/Channel_Input|Aux_Outputs\/\d+\/Buss_Trim)\/name$/.test(address))
+		{
+			state.names.set(address, text);
+			reply(address, [text]);
+			return true;
+		}
+		return false;
+	}
+
+	if(command === "snapshot" && params.length === 1 && /^(-1|\d+)$/.test(params[0]))
+	{
+		state.snapshotIndex = parseInt(params[0], 10);
+		reply("/Snapshots/Current_Snapshot", [state.snapshotIndex]);
+		return true;
+	}
+
+	return false;
+}
+
+// terminal: false keeps Ctrl-C working as before
+readline.createInterface({ input: process.stdin, terminal: false }).on("line", function(line)
+{
+	if(line.trim() !== "" && !runCommand(line))
+	{
+		console.log(HELP);
+	}
+});
 
 /**
  * Optional: periodically move the snapshot on so the snapshot-name display and the
